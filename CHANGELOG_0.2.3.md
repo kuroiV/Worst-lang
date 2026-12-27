@@ -27,3 +27,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 
 - Reject ownership moves while the source has active shared or mutable borrows; failed moves preserve the source ownership state.
 - Add a regression for moving an allocated owner while a reference to its binding remains active.
+
+- Reject array type/literal sizes and struct/enum layouts that overflow the target address space; use checked alignment and addition before computing aggregate offsets.
+- Add a compile-fail regression for an array field whose element-count multiplication overflows size_t.
