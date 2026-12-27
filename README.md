@@ -41,3 +41,12 @@ make
 A 24-hour ASan/UBSan fuzz campaign is available under GitHub Actions → **WORST 24-hour fuzz campaign** → **Run workflow**. It runs four sequential segments and preserves any crash corpus as an artifact.
 
 The LSP supports cross-open-document definition, references, and rename. See `CHANGELOG_0.2.0_DEV.md` for verified changes and explicit limitations.
+
+
+### Generated-program compiler
+
+Generated C and native assembly are linked with gcc by default. Set WORST_CC to a single compiler executable such as clang to select the linker/compiler. Set WORST_SANITIZE=1 to add AddressSanitizer and UndefinedBehaviorSanitizer flags to generated programs.
+
+```sh
+WORST_CC=clang WORST_SANITIZE=1 ./worst run tests/pass/01_hello_arith.wr --backend=c
+```

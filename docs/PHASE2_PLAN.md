@@ -32,3 +32,10 @@ A passing CI run is evidence for the cases executed, not a proof of safety. Vers
 - [x] Key ownership, borrow, lifetime, and unsafe diagnostics now include actionable guidance; negative tests assert source:line:column locations and selected suggestions.
 - [ ] The full sequential 24-hour fuzz campaign has **not yet been run**. It is manually launchable from GitHub Actions as described in README.
 - [ ] Continue auditing runtime and standard-library behavior, especially unsafe boundaries, concurrency, and target-specific ABI assumptions.
+
+## Additional Phase 2 audit results
+
+- Generated-program builds now honor WORST_CC. GCC and Clang matrix jobs therefore compile the generated C and link native assembly with the selected compiler, rather than only compiling the compiler itself with different compilers.
+- WORST_SANITIZE=1 adds ASan/UBSan to generated-program builds. Sanitizer CI consequently exercises both compiler internals and generated C/runtime behavior.
+- Runtime hardening covers null-buffer rejection, file write/close failures, socket descriptor and port bounds, thread-safe CPU feature initialization, monotonic clock failure handling, and interrupted sleep.
+- Standard-library guards cover dynamic buffer growth, arena arithmetic, hash-map capacity, null tensor/NN/hash/sort buffers, invalid alignment, and integer boundary handling.
