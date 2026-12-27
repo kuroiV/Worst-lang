@@ -392,6 +392,10 @@ static void emit_memcpy_to_rbp(CG64 *c, int dst_off, size_t sz) {
 
 static const char *arg_regs[6] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 
+static bool type_is_unsigned_int(const Type *t) {
+    return t && t->kind >= TY_U8 && t->kind <= TY_USIZE;
+}
+
 /* Check if expr is a direct integer immediate (32-bit signed) or register-allocated local */
 static bool exprs_same_index(const Expr *a, const Expr *b) {
     if (!a || !b || a->kind != b->kind) return false;
@@ -642,10 +646,10 @@ static void emit_expr(CG64 *c, Expr *e) {
                     case TOK_CARET: fprintf(c->out, "    xor rax, %s\n", rhs_op); break;
                     case TOK_EQEQ:  fprintf(c->out, "    cmp rax, %s\n    sete al\n    movzx rax, al\n", rhs_op); break;
                     case TOK_NEQ:   fprintf(c->out, "    cmp rax, %s\n    setne al\n    movzx rax, al\n", rhs_op); break;
-                    case TOK_LT:    fprintf(c->out, "    cmp rax, %s\n    setl al\n    movzx rax, al\n", rhs_op); break;
-                    case TOK_LE:    fprintf(c->out, "    cmp rax, %s\n    setle al\n    movzx rax, al\n", rhs_op); break;
-                    case TOK_GT:    fprintf(c->out, "    cmp rax, %s\n    setg al\n    movzx rax, al\n", rhs_op); break;
-                    case TOK_GE:    fprintf(c->out, "    cmp rax, %s\n    setge al\n    movzx rax, al\n", rhs_op); break;
+                    case TOK_LT:    fprintf(c->out, "    cmp rax, %s\n    %s al\n    movzx rax, al\n", rhs_op, type_is_unsigned_int(e->u.binary.lhs->type) ? "setb" : "setl"); break;
+                    case TOK_LE:    fprintf(c->out, "    cmp rax, %s\n    %s al\n    movzx rax, al\n", rhs_op, type_is_unsigned_int(e->u.binary.lhs->type) ? "setbe" : "setle"); break;
+                    case TOK_GT:    fprintf(c->out, "    cmp rax, %s\n    %s al\n    movzx rax, al\n", rhs_op, type_is_unsigned_int(e->u.binary.lhs->type) ? "seta" : "setg"); break;
+                    case TOK_GE:    fprintf(c->out, "    cmp rax, %s\n    %s al\n    movzx rax, al\n", rhs_op, type_is_unsigned_int(e->u.binary.lhs->type) ? "setae" : "setge"); break;
                     default: break;
                 }
                 break;
@@ -659,19 +663,19 @@ static void emit_expr(CG64 *c, Expr *e) {
                 case TOK_PLUS:    fprintf(c->out, "    add rax, rcx\n"); break;
                 case TOK_MINUS:   fprintf(c->out, "    sub rax, rcx\n"); break;
                 case TOK_STAR:    fprintf(c->out, "    imul rax, rcx\n"); break;
-                case TOK_SLASH:   fprintf(c->out, "    cqo\n    idiv rcx\n"); break;
-                case TOK_PERCENT: fprintf(c->out, "    cqo\n    idiv rcx\n    mov rax, rdx\n"); break;
+                case TOK_SLASH:   if (type_is_unsigned_int(e->u.binary.lhs->type)) fprintf(c->out, "    xor edx, edx\n    div rcx\n"); else fprintf(c->out, "    cqo\n    idiv rcx\n"); break;
+                case TOK_PERCENT: if (type_is_unsigned_int(e->u.binary.lhs->type)) fprintf(c->out, "    xor edx, edx\n    div rcx\n    mov rax, rdx\n"); else fprintf(c->out, "    cqo\n    idiv rcx\n    mov rax, rdx\n"); break;
                 case TOK_AMP:     fprintf(c->out, "    and rax, rcx\n"); break;
                 case TOK_PIPE:    fprintf(c->out, "    or rax, rcx\n"); break;
                 case TOK_CARET:   fprintf(c->out, "    xor rax, rcx\n"); break;
                 case TOK_SHL:     fprintf(c->out, "    shl rax, cl\n"); break;
-                case TOK_SHR:     fprintf(c->out, "    sar rax, cl\n"); break;
+                case TOK_SHR:     fprintf(c->out, "    %s rax, cl\n", type_is_unsigned_int(e->u.binary.lhs->type) ? "shr" : "sar"); break;
                 case TOK_EQEQ:    fprintf(c->out, "    cmp rax, rcx\n    sete al\n    movzx rax, al\n"); break;
                 case TOK_NEQ:     fprintf(c->out, "    cmp rax, rcx\n    setne al\n    movzx rax, al\n"); break;
-                case TOK_LT:      fprintf(c->out, "    cmp rax, rcx\n    setl al\n    movzx rax, al\n"); break;
-                case TOK_LE:      fprintf(c->out, "    cmp rax, rcx\n    setle al\n    movzx rax, al\n"); break;
-                case TOK_GT:      fprintf(c->out, "    cmp rax, rcx\n    setg al\n    movzx rax, al\n"); break;
-                case TOK_GE:      fprintf(c->out, "    cmp rax, rcx\n    setge al\n    movzx rax, al\n"); break;
+                case TOK_LT:      fprintf(c->out, "    cmp rax, rcx\n    %s al\n    movzx rax, al\n", type_is_unsigned_int(e->u.binary.lhs->type) ? "setb" : "setl"); break;
+                case TOK_LE:      fprintf(c->out, "    cmp rax, rcx\n    %s al\n    movzx rax, al\n", type_is_unsigned_int(e->u.binary.lhs->type) ? "setbe" : "setle"); break;
+                case TOK_GT:      fprintf(c->out, "    cmp rax, rcx\n    %s al\n    movzx rax, al\n", type_is_unsigned_int(e->u.binary.lhs->type) ? "seta" : "setg"); break;
+                case TOK_GE:      fprintf(c->out, "    cmp rax, rcx\n    %s al\n    movzx rax, al\n", type_is_unsigned_int(e->u.binary.lhs->type) ? "setae" : "setge"); break;
                 default: break;
             }
             break;
