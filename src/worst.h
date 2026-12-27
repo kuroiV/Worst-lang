@@ -137,6 +137,7 @@ typedef struct {
 } TokenList;
 
 TokenList lex_source(const char *filename, const char *src);
+char *normalize_indentation_source(const char *filename, const char *src);
 
 /* =========================================================================
  * Type System
