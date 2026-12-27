@@ -1,0 +1,4 @@
+module main;
+
+fn main() -> i64 {
+    let value = '\
