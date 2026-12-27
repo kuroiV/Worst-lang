@@ -1,5 +1,12 @@
 module json;
 
+fn checked_json_len(len: usize) -> i64 {
+    if len > 9223372036854775807 as usize {
+        panic("JsonBuf length exceeds supported i64 index range");
+    }
+    return len as i64;
+}
+
 own struct JsonBuf {
     data: *mut u8,
     len: usize,
@@ -10,9 +17,12 @@ own struct JsonBuf {
 impl JsonBuf {
     fn ensure(self: &mut JsonBuf, extra: usize) -> void {
         let max_value: usize = (0 as usize) - (1 as usize);
-        if extra > max_value - self.len {
-            panic("JsonBuf length overflow");
+        let max_index: usize = 9223372036854775807 as usize;
+        if extra > max_value - self.len { panic("JsonBuf length overflow"); }
+        if self.len > max_index || extra > max_index - self.len {
+            panic("JsonBuf length exceeds supported i64 index range");
         }
+        let old_len: i64 = checked_json_len(self.len);
         let need: usize = self.len + extra;
         if need <= self.cap { return; }
         let mut ncap: usize = self.cap * (2 as usize);
@@ -26,7 +36,7 @@ impl JsonBuf {
         }
         let nd: *mut u8 = alloc_bytes(ncap);
         unsafe {
-            for i in 0..(self.len as i64) {
+            for i in 0..old_len {
                 nd[i] = self.data[i];
             }
         }
@@ -39,17 +49,23 @@ impl JsonBuf {
 
     pub fn push_byte(self: &mut JsonBuf, b: u8) -> void {
         self.ensure(1 as usize);
+        let index: i64 = checked_json_len(self.len);
         unsafe {
-            self.data[self.len as i64] = b;
+            self.data[index] = b;
         }
         self.len = self.len + (1 as usize);
     }
 
     pub fn push_raw(self: &mut JsonBuf, ptr: *u8, n: usize) -> void {
+        if n > (0 as usize) && ptr == (0 as *u8) {
+            panic("JsonBuf::push_raw received a null input pointer");
+        }
         self.ensure(n);
+        let start: i64 = checked_json_len(self.len);
+        let count: i64 = checked_json_len(n);
         unsafe {
-            for i in 0..(n as i64) {
-                self.data[(self.len as i64) + i] = ptr[i];
+            for i in 0..count {
+                self.data[start + i] = ptr[i];
             }
         }
         self.len = self.len + n;
@@ -98,8 +114,10 @@ impl JsonBuf {
     }
 
     pub fn byte_at(self: &JsonBuf, idx: usize) -> u8 {
+        if idx >= self.len { panic("JsonBuf::byte_at index out of bounds"); }
+        let index: i64 = checked_json_len(idx);
         unsafe {
-            return self.data[idx as i64];
+            return self.data[index];
         }
     }
 
