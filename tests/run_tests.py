@@ -209,6 +209,12 @@ overflow_cases = [
     ("strbuf_capacity_overflow",
      "module main; import string; fn main() -> i64 { let mut b = strbuf_new(8 as usize); b.cap = (0 as usize) - (1 as usize); b.len = b.cap; b.push_byte(1 as u8); return 0; }",
      "StrBuf capacity overflow"),
+    ("map_capacity_overflow",
+     "module main; import map; fn main() -> i64 { let mut m = map_i64_new(); m.rehash((1 as usize) << 63); return 0; }",
+     "HashMapI64 capacity overflow or too small"),
+    ("map_non_power_of_two_capacity",
+     "module main; import map; fn main() -> i64 { let mut m = map_i64_new(); m.rehash(24 as usize); return 0; }",
+     "HashMapI64 capacity must be a power of two"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:

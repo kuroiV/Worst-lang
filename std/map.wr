@@ -22,6 +22,13 @@ fn hash_i64(k: i64) -> u64 {
 
 impl HashMapI64 {
     pub fn rehash(self: &mut HashMapI64, new_cap: usize) -> void {
+        let max_value: usize = (0 as usize) - (1 as usize);
+        if new_cap < (16 as usize) || (new_cap & (new_cap - (1 as usize))) != (0 as usize) {
+            panic("HashMapI64 capacity must be a power of two of at least 16");
+        }
+        if new_cap > max_value / (8 as usize) || new_cap <= self.len {
+            panic("HashMapI64 capacity overflow or too small");
+        }
         let old_keys: *mut i64 = self.keys;
         let old_vals: *mut i64 = self.vals;
         let old_used: *mut u8 = self.used;
@@ -48,9 +55,17 @@ impl HashMapI64 {
     }
 
     pub fn insert(self: &mut HashMapI64, key: i64, val: i64) -> void {
-        if (self.len + (1 as usize)) * (10 as usize) >= self.cap * (7 as usize) {
+        let max_value: usize = (0 as usize) - (1 as usize);
+        let grow_at: usize = self.cap - (self.cap / (3 as usize));
+        if self.len >= grow_at {
+            if self.cap > max_value / (2 as usize) {
+                panic("HashMapI64 capacity overflow");
+            }
             let mut next_cap: usize = self.cap * (2 as usize);
             if next_cap < (16 as usize) { next_cap = 16 as usize; }
+            if next_cap > max_value / (8 as usize) {
+                panic("HashMapI64 allocation size overflow");
+            }
             self.rehash(next_cap);
         }
         let mask: u64 = (self.cap - (1 as usize)) as u64;
