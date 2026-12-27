@@ -7,5 +7,13 @@ fn main() -> i64 {
 
     let wide_value: i32 = 4294967297 as i32;
     println_i64(wide_value as i64);
+
+    let mut assigned_byte: u8 = 200;
+    assigned_byte = assigned_byte + 100;
+    println_i64(assigned_byte as i64);
+
+    let mut assigned_wide: i32 = 0;
+    assigned_wide = 4294967297 as i32;
+    println_i64(assigned_wide as i64);
     return 0;
 }
