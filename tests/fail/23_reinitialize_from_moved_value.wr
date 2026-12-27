@@ -1,0 +1,8 @@
+module main;
+
+fn main() -> i64 {
+    let mut ptr = alloc_bytes(8 as usize);
+    free_bytes(ptr);
+    ptr = ptr;
+    return 0;
+}
