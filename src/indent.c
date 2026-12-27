@@ -57,14 +57,14 @@ static char *mask_block_comments(const char *src, int *unterminated,
 
         if (depth) {
             if (c == '/' && next == '*') {
-                clean[i] = clean[i + 1] = ' ';
+                clean[i] = clean[i + 1] = '\1';
                 depth++;
                 i++;
                 col += 2;
                 continue;
             }
             if (c == '*' && next == '/') {
-                clean[i] = clean[i + 1] = ' ';
+                clean[i] = clean[i + 1] = '\1';
                 depth--;
                 i++;
                 col += 2;
@@ -96,7 +96,7 @@ static char *mask_block_comments(const char *src, int *unterminated,
         }
         if (c == '/' && next == '*') {
             *comment_loc = (SrcLoc){NULL, line, col};
-            clean[i] = clean[i + 1] = ' ';
+            clean[i] = clean[i + 1] = '\1';
             depth = 1;
             i++;
             col += 2;
@@ -107,6 +107,32 @@ static char *mask_block_comments(const char *src, int *unterminated,
 
     if (depth) *unterminated = 1;
     return clean;
+}
+
+/* Remove masked block-comment bytes without letting a leading comment
+ * inflate indentation. Keep one separator when a comment splits code tokens. */
+static void compact_masked_comments(char *src) {
+    size_t r = 0, w = 0;
+    int line_has_code = 0;
+    while (src[r]) {
+        if (src[r] == '\n') {
+            src[w++] = src[r++];
+            line_has_code = 0;
+            continue;
+        }
+        if ((unsigned char)src[r] == 1) {
+            while ((unsigned char)src[r] == 1) r++;
+            if (line_has_code && w && src[w - 1] != ' ' && src[w - 1] != '\t')
+                src[w++] = ' ';
+            continue;
+        }
+        src[w] = src[r];
+        if (src[r] != ' ' && src[r] != '\t' && src[r] != '\r')
+            line_has_code = 1;
+        w++;
+        r++;
+    }
+    src[w] = '\0';
 }
 
 /* Return the end of code before a // comment, ignoring strings. */
@@ -163,6 +189,7 @@ char *normalize_indentation_source(const char *filename, const char *src) {
     SrcLoc comment_loc;
     char *clean = mask_block_comments(src, &unterminated_comment, &comment_loc);
     comment_loc.filename = filename;
+    compact_masked_comments(clean);
 
     int enabled = 0;
     for (const char *p = clean; *p;) {
