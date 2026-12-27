@@ -276,17 +276,19 @@ TokenList lex_source(const char *filename, const char *src) {
                     parse_base = 16;
                 }
                 value = strtoull(digits, &end, parse_base);
-                if (end == digits || *end != '\0') {
-                    errno = EINVAL;
-                }
                 /* Keep the full u64 bit-pattern: the language uses these values
                  * for hashes, masks and RNG constants even though the AST field
-                 * is signed. Values beyond u64 must never silently wrap. */
-                if (errno == ERANGE || errno == EINVAL) {
+                 * is signed. Copy the representation instead of relying on an
+                 * implementation-defined unsigned-to-signed conversion. */
+                if (end == digits || *end != '\0') {
+                    worst_error(loc, "malformed integer literal");
+                    tok.int_val = 0;
+                } else if (errno == ERANGE) {
                     worst_error(loc, "integer literal exceeds the supported u64 range");
                     tok.int_val = 0;
                 } else {
-                    tok.int_val = (int64_t)value;
+                    uint64_t bits = (uint64_t)value;
+                    memcpy(&tok.int_val, &bits, sizeof(bits));
                 }
             }
             free(clean);
