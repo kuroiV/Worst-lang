@@ -1,0 +1,9 @@
+module main;
+import thread;
+
+fn main() -> i64 {
+    let values: [2]i64 = [9223372036854775807, 1];
+    let wrapped: i64 = thread.parallel_sum_i64(&values[0] as *i64, 2 as usize, 2);
+    println_i64(wrapped);
+    return 0;
+}
