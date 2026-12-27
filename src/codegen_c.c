@@ -430,8 +430,7 @@ static void emit_c_expr(CGC *c, Expr *e) {
                 emit_c_expr(c, e->u.slice.arr);
                 fputs(".len, sizeof(", out);
             }
-            emit_c_type(out, at->elem, NULL);
-            fputs("))", out);
+            fprintf(out, "%zu)", at->elem ? at->elem->size : 0);
             break;
         }
         case EXPR_STRUCT_LIT:
