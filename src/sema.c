@@ -704,7 +704,13 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                         borrow_roots[i] = root;
                         borrow_mut[i] = bm;
                     }
-                    if (!type_is_copy(at) && arg->kind == EXPR_IDENT) {
+                    if (strcmp(fname, "free_bytes") == 0 && at->is_own) {
+                        const char *owned_name = extract_root_var(arg);
+                        VarSym *owned = owned_name ? lookup_var(s, owned_name) : NULL;
+                        if (owned && owned->type && owned->type->kind == TY_PTR && owned->type->is_own) {
+                            mark_moved(s, owned, e->loc);
+                        }
+                    } else if (!type_is_copy(sig->param_types[i]) && arg->kind == EXPR_IDENT) {
                         VarSym *mv = lookup_var(s, arg->u.ident.name);
                         if (mv) mark_moved(s, mv, e->loc);
                     }
