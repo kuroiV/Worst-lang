@@ -461,7 +461,7 @@ static void set_var_borrow(Sema *s, VarSym *dest, const char *root, bool is_mut,
     VarSym *target = lookup_var(s, root);
     if (!target) return;
     if (dest->scope_depth < target->scope_depth) {
-        worst_error(loc, "cannot store reference to shorter-lived local '%s' in '%s'", root, dest->name);
+        worst_error(loc, "cannot store reference to shorter-lived local '%s' in '%s'; keep the borrow within the source scope or store an owned value", root, dest->name);
         return;
     }
     if (dest->borrowed_from && strcmp(dest->borrowed_from, root) == 0 &&
@@ -475,13 +475,13 @@ static void set_var_borrow(Sema *s, VarSym *dest, const char *root, bool is_mut,
     }
     if (is_mut) {
         if (target->shared_borrows > 0 || target->mut_borrows > 0) {
-            worst_error(loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed", root);
+            worst_error(loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed; end the earlier borrow before creating a mutable borrow", root);
             return;
         }
         target->mut_borrows++;
     } else {
         if (target->mut_borrows > 0) {
-            worst_error(loc, "cannot borrow '%s' as immutable because it is already mutably borrowed", root);
+            worst_error(loc, "cannot borrow '%s' as immutable because it is already mutably borrowed; end the mutable borrow first", root);
             return;
         }
         target->shared_borrows++;
@@ -516,7 +516,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 return e->type;
             }
             if (v->own_state == OWN_MOVED) {
-                worst_error(e->loc, "use of moved value '%s'", v->name);
+                worst_error(e->loc, "use of moved value '%s'; ownership was transferred earlier, so use the new owner or create a new value", v->name);
             }
             e->type = v->type;
             e->is_lvalue = !v->is_const;
@@ -538,9 +538,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                     VarSym *rv = lookup_var(s, root);
                     if (rv) {
                         if (is_mut && (rv->shared_borrows > 0 || rv->mut_borrows > 0)) {
-                            worst_error(e->loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed", root);
+                            worst_error(e->loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed; end the earlier borrow before creating a mutable borrow", root);
                         } else if (!is_mut && rv->mut_borrows > 0) {
-                            worst_error(e->loc, "cannot borrow '%s' as immutable because it is already mutably borrowed", root);
+                            worst_error(e->loc, "cannot borrow '%s' as immutable because it is already mutably borrowed; end the mutable borrow first", root);
                         }
                     }
                 }
@@ -551,7 +551,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             if (e->u.unary.op == TOK_STAR) {
                 if (rt->kind == TY_PTR) {
                     if (s->unsafe_depth == 0) {
-                        worst_error(e->loc, "dereference of raw pointer requires an 'unsafe' block");
+                        worst_error(e->loc, "dereference of raw pointer requires an 'unsafe' block; validate pointer provenance, lifetime, alignment, and bounds before using unsafe");
                     }
                     e->type = rt->elem;
                     e->is_lvalue = true;
@@ -609,7 +609,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
         case EXPR_ASSIGN: {
             Type *lt = check_expr(s, e->u.assign.lhs, NULL);
             if (!e->u.assign.lhs->is_lvalue || !e->u.assign.lhs->is_mut_lvalue) {
-                worst_error(e->loc, "cannot assign to immutable expression");
+                worst_error(e->loc, "cannot assign to immutable expression; declare the binding with let mut if mutation is intended");
             }
             const char *root = extract_root_var(e->u.assign.lhs);
             if (root) {
@@ -686,7 +686,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                         bool field_of_owned_value = owner && owner->type &&
                             owner->type->kind == TY_REF && owner->type->elem && owner->type->elem->is_own;
                         if (!owned_pointer && !field_of_owned_value) {
-                            worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; deallocating a raw pointer requires unsafe");
+                            worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; pass the original owner, or use unsafe only when raw allocation provenance is known");
                         }
                     }
                     if (strcmp(fname, "free_bytes") == 0 && arg->kind != EXPR_IDENT) {
@@ -703,7 +703,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                         for (size_t j = 0; j < i; j++) {
                             if (borrow_roots[j] && strcmp(borrow_roots[j], root) == 0 &&
                                 (bm || borrow_mut[j])) {
-                                worst_error(arg->loc, "cannot pass overlapping mutable borrows of '%s' to the same call", root);
+                                worst_error(arg->loc, "cannot pass overlapping mutable borrows of '%s' to the same call; pass one mutable borrow or use shared borrows if mutation is unnecessary", root);
                                 break;
                             }
                         }
@@ -816,7 +816,7 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             }
             if (at->kind == TY_PTR) {
                 if (s->unsafe_depth == 0) {
-                    worst_error(e->loc, "raw pointer indexing requires an 'unsafe' block");
+                    worst_error(e->loc, "raw pointer indexing requires an 'unsafe' block; validate pointer provenance and bounds before using unsafe");
                 }
                 e->type = at->elem;
                 e->is_lvalue = true;
@@ -993,7 +993,7 @@ static void check_stmt(Sema *s, Stmt *st) {
                 if (borrow_root) {
                     VarSym *target = lookup_var(s, borrow_root);
                     if (target && target->scope_depth >= 2) {
-                        worst_error(st->loc, "cannot return value borrowing local variable '%s' (dangling reference or slice)", borrow_root);
+                        worst_error(st->loc, "cannot return value borrowing local variable '%s' (dangling reference or slice); return an owned value or borrow from a function parameter instead", borrow_root);
                     }
                 }
             } else if (s->cur_ret_type && s->cur_ret_type->kind != TY_VOID) {

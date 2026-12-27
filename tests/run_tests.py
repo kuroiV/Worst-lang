@@ -3,6 +3,7 @@ import platform
 import glob
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,7 @@ for path in sorted(glob.glob("tests/pass/*.wr")):
     for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
         res = subprocess.run([WORST, "run", path, f"--backend={backend}"],
                              capture_output=True, text=True, errors="replace", timeout=15)
-        if "\\ufffd" in res.stdout or "\\ufffd" in res.stderr:
+        if "�" in res.stdout or "�" in res.stderr:
             fail(f"{os.path.basename(path)} [{backend}]", 
                  f"non-UTF-8 process output: stdout={res.stdout!r} stderr={res.stderr!r}")
             continue
@@ -49,7 +50,22 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
     elif res.returncode < 0:
         fail(os.path.basename(path), f"compiler crashed with signal {-res.returncode}")
     else:
-        ok(f"{os.path.basename(path)} -> {res.stderr.strip().splitlines()[0]}")
+        first_line = res.stderr.strip().splitlines()[0] if res.stderr.strip() else ""
+        if not re.search(r":\d+:\d+: error:", first_line):
+            fail(os.path.basename(path), f"diagnostic lacks source:line:column: {first_line!r}")
+            continue
+        hint_by_test = {
+            "04_dangling_ref_return.wr": "return an owned value",
+            "05_unsafe_deref_outside_unsafe.wr": "validate pointer provenance",
+            "11_inner_scope_borrow_assignment.wr": "keep the borrow within",
+            "13_duplicate_mut_borrow_call.wr": "pass one mutable borrow",
+            "14_double_free_bytes.wr": "ownership was transferred earlier",
+        }
+        expected_hint = hint_by_test.get(os.path.basename(path))
+        if expected_hint and expected_hint not in res.stderr:
+            fail(os.path.basename(path), f"missing actionable hint {expected_hint!r}: {res.stderr.strip()}")
+        else:
+            ok(f"{os.path.basename(path)} -> {first_line}")
 
 print("\n=== 3. Numeric Literal Range Validation ===")
 for label, source in [
