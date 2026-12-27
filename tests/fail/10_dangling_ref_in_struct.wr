@@ -1,0 +1,13 @@
+module main;
+
+struct Holder {
+    value: &i64,
+}
+
+fn leak() -> Holder {
+    let x: i64 = 7;
+    let h: Holder = Holder { value: &x };
+    return h;
+}
+
+fn main() -> i64 { return 0; }

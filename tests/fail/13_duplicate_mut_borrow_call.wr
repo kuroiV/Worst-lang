@@ -1,0 +1,12 @@
+module main;
+
+fn touch(a: &mut i64, b: &mut i64) -> void {
+    a = 1;
+    b = 2;
+}
+
+fn main() -> i64 {
+    let mut value: i64 = 0;
+    touch(&mut value, &mut value);
+    return 0;
+}

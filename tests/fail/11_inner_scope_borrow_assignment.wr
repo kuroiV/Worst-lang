@@ -1,0 +1,12 @@
+module main;
+
+fn leak(input: &i64) -> &i64 {
+    let mut saved: &i64 = input;
+    {
+        let local: i64 = 9;
+        saved = &local;
+    }
+    return saved;
+}
+
+fn main() -> i64 { return 0; }

@@ -1,0 +1,8 @@
+module main;
+
+fn leak() -> []i64 {
+    let data: [2]i64 = [1, 2];
+    return data[0..2];
+}
+
+fn main() -> i64 { return 0; }
