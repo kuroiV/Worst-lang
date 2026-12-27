@@ -273,6 +273,7 @@ static void emit_call_aligned(CG64 *c, const char *target) {
 static bool try_format_ptr_idx_mem(CG64 *c, const Expr *e, char *out, size_t cap, size_t *out_sz);
 static const Stmt *unwrap_single_stmt(const Stmt *s);
 static void emit_expr(CG64 *c, Expr *e);
+static void normalize_integer_result(CG64 *c, const Type *t);
 static void emit_lvalue_addr(CG64 *c, Expr *e);
 static void emit_stmt(CG64 *c, Stmt *st);
 
