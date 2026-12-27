@@ -52,4 +52,5 @@ A passing CI run is evidence for the cases executed, not a proof of safety. Vers
 - Enum payload construction and match-pattern binding now preserve the resolved payload type and copy aggregate payloads by value (including non-word-sized arrays); string/slice payloads preserve both pointer and length words.
 - x86_64 struct literal initialization now stores both pointer and length words for `str` and slice fields; dedicated differential regressions cover both field kinds.
 - x86_64 field/index expressions now preserve aggregate addresses for struct/array/enum values and load both words for `str`/slice values; regressions cover nested struct value copies and fat-pointer field access.
+- x86_64 aggregate assignment now copies struct/array/enum values into the destination storage by value, including non-word-sized tails; regression covers nested-field and whole-struct assignment.
 - Parallel work partitioning uses overflow-safe ceiling division and range ends; matrix multiplication rejects dimensions whose `n * n` element count would overflow `size_t`.
