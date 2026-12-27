@@ -478,7 +478,7 @@ static bool is_simple_rhs(CG64 *c, const Expr *e, char *out_op, size_t cap) {
     return false;
 }
 
-static void emit_expr(CG64 *c, Expr *e) {
+static void emit_expr_raw(CG64 *c, Expr *e) {
     if (!e) return;
     switch (e->kind) {
         case EXPR_INT:
@@ -1026,6 +1026,25 @@ static void emit_expr(CG64 *c, Expr *e) {
             break;
         }
     }
+}
+
+static void normalize_integer_result(CG64 *c, const Type *t) {
+    if (!t) return;
+    switch (t->kind) {
+        case TY_I8:  fprintf(c->out, "    movsx rax, al\n"); break;
+        case TY_I16: fprintf(c->out, "    movsx rax, ax\n"); break;
+        case TY_I32: fprintf(c->out, "    movsxd rax, eax\n"); break;
+        case TY_U8:  fprintf(c->out, "    movzx rax, al\n"); break;
+        case TY_U16: fprintf(c->out, "    movzx rax, ax\n"); break;
+        case TY_U32: fprintf(c->out, "    mov eax, eax\n"); break;
+        case TY_BOOL: fprintf(c->out, "    and eax, 1\n"); break;
+        default: break;
+    }
+}
+
+static void emit_expr(CG64 *c, Expr *e) {
+    emit_expr_raw(c, e);
+    if (e && type_is_int(e->type)) normalize_integer_result(c, e->type);
 }
 
 static void emit_epilogue(CG64 *c) {
