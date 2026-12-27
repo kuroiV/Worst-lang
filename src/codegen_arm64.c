@@ -47,7 +47,7 @@ static void emit_arm_expr(ArmCG *c, const Expr *e) {
             break;
         case EXPR_IDENT: {
             int off = arm_slot(c, e->u.ident.name);
-            fprintf(c->out, "    ldr x0, [sp, #%d]\n", off);
+            fprintf(c->out, "    ldr x0, [x29, #%d]\n", off);
             break;
         }
         case EXPR_CAST:
@@ -120,7 +120,7 @@ static void emit_arm_expr(ArmCG *c, const Expr *e) {
             emit_arm_expr(c, e->u.assign.rhs);
             if (e->u.assign.lhs && e->u.assign.lhs->kind == EXPR_IDENT) {
                 int off = arm_slot(c, e->u.assign.lhs->u.ident.name);
-                fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+                fprintf(c->out, "    str x0, [x29, #%d]\n", off);
             }
             break;
         default:
@@ -139,7 +139,7 @@ static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
             int off = arm_slot(c, st->u.let.name);
             if (st->u.let.init) {
                 emit_arm_expr(c, st->u.let.init);
-                fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+                fprintf(c->out, "    str x0, [x29, #%d]\n", off);
             }
             break;
         }
@@ -166,12 +166,12 @@ static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
             int lhdr = c->lbl++;
             int lend = c->lbl++;
             emit_arm_expr(c, st->u.fors.lo);
-            fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+            fprintf(c->out, "    str x0, [x29, #%d]\n", off);
             fprintf(c->out, ".Larm%d:\n", lhdr);
             emit_arm_expr(c, st->u.fors.hi);
-            fprintf(c->out, "    ldr x1, [sp, #%d]\n    cmp x1, x0\n    b.ge .Larm%d\n", off, lend);
+            fprintf(c->out, "    ldr x1, [x29, #%d]\n    cmp x1, x0\n    b.ge .Larm%d\n", off, lend);
             emit_arm_stmt(c, st->u.fors.body, ret_lbl);
-            fprintf(c->out, "    ldr x1, [sp, #%d]\n    add x1, x1, #1\n    str x1, [sp, #%d]\n    b .Larm%d\n.Larm%d:\n", off, off, lhdr, lend);
+            fprintf(c->out, "    ldr x1, [x29, #%d]\n    add x1, x1, #1\n    str x1, [x29, #%d]\n    b .Larm%d\n.Larm%d:\n", off, off, lhdr, lend);
             break;
         }
         case STMT_WHILE: {
@@ -209,13 +209,13 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
         snprintf(ret_lbl, sizeof(ret_lbl), ".Lret_%s", fn->name);
 
         fprintf(f, ".globl %s\n.type %s, %%function\n%s:\n", fn->name, fn->name, fn->name);
-        fprintf(f, "    stp x29, x30, [sp, #-528]!\n    mov x29, sp\n");
+        fprintf(f, "    stp x29, x30, [sp, #-16]!\n    sub sp, sp, #528\n    mov x29, sp\n");
         for (size_t p = 0; p < fn->param_count && p < 8; p++) {
             int off = arm_slot(&cg, fn->params[p].name);
-            fprintf(f, "    str x%zu, [sp, #%d]\n", p, off);
+            fprintf(f, "    str x%zu, [x29, #%d]\n", p, off);
         }
         emit_arm_stmt(&cg, fn->body, ret_lbl);
-        fprintf(f, "%s:\n    ldp x29, x30, [sp], #528\n    ret\n\n", ret_lbl);
+        fprintf(f, "%s:\n    mov sp, x29\n    add sp, sp, #528\n    ldp x29, x30, [sp], #16\n    ret\n\n", ret_lbl);
     }
 
     fclose(f);
