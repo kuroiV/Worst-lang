@@ -875,7 +875,7 @@ static void emit_expr(CG64 *c, Expr *e) {
                 int k = gpr_slots[i - 1];
                 if (k < 0) {
                     f_idx--;
-                    fprintf(c->out, "    movsd xmm%d, QWORD PTR [rsp]\n    add rsp, 16\n", f_idx);
+                    fprintf(c->out, "    movsd xmm%d, QWORD PTR [rsp]\\n    add rsp, 16\\n", f_idx);
                     c->rsp_depth -= 2;
                 } else if (k == 2) {
                     g_idx -= 2;
@@ -883,10 +883,20 @@ static void emit_expr(CG64 *c, Expr *e) {
                     emit_pop(c, arg_regs[g_idx + 1]);
                 } else {
                     g_idx -= 1;
-                    emit_pop(c, arg_regs[g_idx]);
+                    if (g_idx >= 6) {
+                        emit_pop(c, "rax");
+                        emit_push(c, "rax");
+                    } else {
+                        emit_pop(c, arg_regs[g_idx]);
+                    }
                 }
             }
             emit_call_aligned(c, cname);
+            if (ngpr > 6) {
+                int stack_arg_bytes = (ngpr - 6) * 8;
+                fprintf(c->out, "    add rsp, %d\\n", stack_arg_bytes);
+                c->rsp_depth -= stack_arg_bytes / 8;
+            }
             break;
         }
         case EXPR_METHOD_CALL: {
@@ -2199,17 +2209,29 @@ bool codegen_x86_64(const Program *prog, const char *out_asm_path) {
             Type *pt = fn->params[p].resolved_type;
             int slot = alloc_local(&cg, fn->params[p].name, pt);
             LocalSlot *ls = &cg.locals[cg.local_count - 1];
-            if (ls->reg_idx >= 0) {
-                fprintf(cg.out, "    mov %s, %s\n", callee_regs[ls->reg_idx], arg_regs[g_idx++]);
-            } else if (ls->xmm_idx >= 0) {
-                fprintf(cg.out, "    movapd %s, xmm%d\n", xmm_regs[ls->xmm_idx], f_idx++);
+            if (ls->xmm_idx >= 0) {
+                fprintf(cg.out, "    movapd %s, xmm%d\\n", xmm_regs[ls->xmm_idx], f_idx++);
             } else if (type_is_float(pt)) {
-                fprintf(cg.out, "    movsd QWORD PTR [rbp %d], xmm%d\n", slot, f_idx++);
-            } else if (pt && (pt->kind == TY_STR || pt->kind == TY_SLICE)) {
-                fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\n", slot, arg_regs[g_idx++]);
-                fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\n", slot + 8, arg_regs[g_idx++]);
+                fprintf(cg.out, "    movsd QWORD PTR [rbp %d], xmm%d\\n", slot, f_idx++);
             } else {
-                fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\n", slot, arg_regs[g_idx++]);
+                int slots = pt && (pt->kind == TY_STR || pt->kind == TY_SLICE) ? 2 : 1;
+                for (int part = 0; part < slots; part++) {
+                    int incoming = g_idx++;
+                    char src[96];
+                    if (incoming < 6) {
+                        snprintf(src, sizeof(src), "%s", arg_regs[incoming]);
+                    } else {
+                        snprintf(src, sizeof(src), "QWORD PTR [rbp + %d]", 16 + (incoming - 6) * 8);
+                    }
+                    int dst_off = slot + part * 8;
+                    if (ls->reg_idx >= 0 && part == 0) {
+                        fprintf(cg.out, "    mov %s, %s\\n", callee_regs[ls->reg_idx], src);
+                    } else if (incoming < 6) {
+                        fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\\n", dst_off, src);
+                    } else {
+                        fprintf(cg.out, "    mov rax, %s\\n    mov QWORD PTR [rbp %d], rax\\n", src, dst_off);
+                    }
+                }
             }
         }
 
