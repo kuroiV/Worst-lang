@@ -1,11 +1,19 @@
 module hash;
 
+fn checked_hash_len(len: usize) -> i64 {
+    if len > 9223372036854775807 as usize {
+        panic("hash input length exceeds supported i64 index range");
+    }
+    return len as i64;
+}
+
 pub fn fnv1a_64(data: *u8, len: usize) -> u64 {
+    let n: i64 = checked_hash_len(len);
     if len > (0 as usize) && (data as usize) == (0 as usize) { panic("fnv1a_64 received a null input pointer"); }
     let mut h: u64 = 14695981039346656037 as u64;
     let prime: u64 = 1099511628211 as u64;
     unsafe {
-        for i in 0..(len as i64) {
+        for i in 0..n {
             let b: u64 = data[i] as u64;
             h = (h ^ b) * prime;
         }
@@ -14,10 +22,11 @@ pub fn fnv1a_64(data: *u8, len: usize) -> u64 {
 }
 
 pub fn djb2_64(data: *u8, len: usize) -> u64 {
+    let n: i64 = checked_hash_len(len);
     if len > (0 as usize) && (data as usize) == (0 as usize) { panic("djb2_64 received a null input pointer"); }
     let mut h: u64 = 5381 as u64;
     unsafe {
-        for i in 0..(len as i64) {
+        for i in 0..n {
             let b: u64 = data[i] as u64;
             h = ((h << 5) + h) + b;
         }
