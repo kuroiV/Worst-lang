@@ -39,3 +39,5 @@ A passing CI run is evidence for the cases executed, not a proof of safety. Vers
 - WORST_SANITIZE=1 adds ASan/UBSan to generated-program builds. Sanitizer CI consequently exercises both compiler internals and generated C/runtime behavior.
 - Runtime hardening covers null-buffer rejection, file write/close failures, socket descriptor and port bounds, thread-safe CPU feature initialization, monotonic clock failure handling, and interrupted sleep.
 - Standard-library guards cover dynamic buffer growth, arena arithmetic, hash-map capacity, null tensor/NN/hash/sort buffers, invalid alignment, and integer boundary handling.
+- `thread.parallel_sum_i64` now uses unsigned modulo-2^64 accumulation in both sequential and worker paths, avoiding signed-overflow UB; a regression test checks the wrap result in both execution modes and on both available backends.
+- Parallel work partitioning uses overflow-safe ceiling division and range ends; matrix multiplication rejects dimensions whose `n * n` element count would overflow `size_t`.
