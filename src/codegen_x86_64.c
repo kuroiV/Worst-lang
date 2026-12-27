@@ -385,9 +385,24 @@ static void emit_store_sized(CG64 *c, size_t sz, bool is_float) {
 }
 
 static void emit_memcpy_to_rbp(CG64 *c, int dst_off, size_t sz) {
-    for (size_t i = 0; i < sz; i += 8) {
+    size_t i = 0;
+    for (; i + 8 <= sz; i += 8) {
         fprintf(c->out, "    mov rdx, QWORD PTR [rax + %zu]\n", i);
         fprintf(c->out, "    mov QWORD PTR [rbp %d], rdx\n", dst_off + (int)i);
+    }
+    if (i + 4 <= sz) {
+        fprintf(c->out, "    mov edx, DWORD PTR [rax + %zu]\n", i);
+        fprintf(c->out, "    mov DWORD PTR [rbp %d], edx\n", dst_off + (int)i);
+        i += 4;
+    }
+    if (i + 2 <= sz) {
+        fprintf(c->out, "    mov dx, WORD PTR [rax + %zu]\n", i);
+        fprintf(c->out, "    mov WORD PTR [rbp %d], dx\n", dst_off + (int)i);
+        i += 2;
+    }
+    if (i < sz) {
+        fprintf(c->out, "    mov dl, BYTE PTR [rax + %zu]\n", i);
+        fprintf(c->out, "    mov BYTE PTR [rbp %d], dl\n", dst_off + (int)i);
     }
 }
 
@@ -997,8 +1012,12 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                     }
                 }
                 emit_expr(c, fi->val);
-                fprintf(c->out, "    lea rcx, [rbp %d]\n", off + (int)foff);
-                emit_store_sized(c, fsz, type_is_float(ft));
+                if (ft && (ft->kind == TY_STRUCT || ft->kind == TY_ARRAY || ft->kind == TY_ENUM)) {
+                    emit_memcpy_to_rbp(c, off + (int)foff, fsz);
+                } else {
+                    fprintf(c->out, "    lea rcx, [rbp %d]\n", off + (int)foff);
+                    emit_store_sized(c, fsz, type_is_float(ft));
+                }
             }
             fprintf(c->out, "    lea rax, [rbp %d]\n", off);
             break;
