@@ -122,8 +122,14 @@ static void compact_masked_comments(char *src) {
         }
         if ((unsigned char)src[r] == 1) {
             while ((unsigned char)src[r] == 1) r++;
-            if (line_has_code && w && src[w - 1] != ' ' && src[w - 1] != '\t')
-                src[w++] = ' ';
+            if (line_has_code) {
+                if (w && src[w - 1] != ' ' && src[w - 1] != '\t')
+                    src[w++] = ' ';
+            } else {
+                /* A comment at the start of a statement line is not part
+                 * of its indentation. Discard the separator after it too. */
+                while (src[r] == ' ' || src[r] == '\t') r++;
+            }
             continue;
         }
         src[w] = src[r];
