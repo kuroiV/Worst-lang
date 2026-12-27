@@ -380,6 +380,11 @@ static const char *extract_root_var(Expr *e) {
     return NULL;
 }
 
+static const char *extract_ident_through_cast(Expr *e) {
+    while (e && e->kind == EXPR_CAST) e = e->u.cast.expr;
+    return e && e->kind == EXPR_IDENT ? e->u.ident.name : NULL;
+}
+
 static bool type_contains_borrow(const Type *t) {
     if (!t) return false;
     if (t->kind == TY_REF || t->kind == TY_SLICE) return true;
@@ -638,8 +643,8 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             }
             /* Move RHS if non-Copy */
             if (!type_is_copy(rt)) {
-                const char *move_root = extract_root_var(e->u.assign.rhs);
-                VarSym *mv = move_root ? lookup_var(s, move_root) : NULL;
+                const char *move_name = extract_ident_through_cast(e->u.assign.rhs);
+                VarSym *mv = move_name ? lookup_var(s, move_name) : NULL;
                 if (mv) mark_moved(s, mv, e->loc);
             }
             e->type = lt;
@@ -961,8 +966,8 @@ static void check_stmt(Sema *s, Stmt *st) {
             }
             /* Move RHS if non-Copy */
             if (!type_is_copy(it) && st->u.let.init) {
-                const char *move_root = extract_root_var(st->u.let.init);
-                VarSym *mv = move_root ? lookup_var(s, move_root) : NULL;
+                const char *move_name = extract_ident_through_cast(st->u.let.init);
+                VarSym *mv = move_name ? lookup_var(s, move_name) : NULL;
                 if (mv) mark_moved(s, mv, st->loc);
             }
             st->u.let.resolved_type = final_t;
