@@ -1,27 +1,61 @@
-# WORST Memory Model & Adversarial Audit
+# WORST Memory Model & Safety Boundaries
 
-## 1. Hybrid Ownership & Borrowing Architecture
-WORST enforces memory safety in safe code without a garbage collector through three compile-time mechanisms and one runtime invariant:
+Version 0.2.3 status: **LIMITED / EXPERIMENTAL**. The current compiler implements useful static ownership and borrow checks, but this document is not a claim of complete memory safety or a sound Rust-like type system.
 
-1. **Affine / Move Semantics (`own struct`, `&mut T`) [IMPLEMENTED]**:
-   - Types marked `own struct` (and `&mut T` references) are non-Copy.
-   - Assigning, passing by value, or returning a non-Copy variable transitions its ownership state to `OWN_MOVED`.
-   - Any subsequent read or use of a moved variable is rejected at compile time (`use of moved value`).
-2. **Aliasing XOR Mutability (`&T` vs `&mut T`) [IMPLEMENTED]**:
-   - Multiple simultaneous shared borrows (`&T`) are permitted.
-   - An exclusive mutable borrow (`&mut T`) requires zero active shared or mutable borrows on the target root variable in the current lexical scope.
-   - Direct mutation of a variable while any `&T` or `&mut T` borrow is active is rejected at compile time.
-3. **Lifetime Escape Analysis [IMPLEMENTED]**:
-   - Returning `&local` or `&mut local` from a function is rejected at compile time (`dangling reference`).
-4. **Bounds-Checked Arrays & Slices [IMPLEMENTED]**:
-   - Every safe array (`[N]T`), slice (`[]T`), and `str` index/slice operation invokes `worst_bounds_check` / `worst_slice_check` and aborts deterministically on out-of-bounds access.
-5. **Explicit `unsafe` Boundary [IMPLEMENTED]**:
-   - Raw pointer dereference (`*p`) and raw pointer indexing (`p[i]`) are forbidden outside `unsafe { ... }`.
+## 1. Ownership and moves [LIMITED]
 
-## 2. Adversarial Audit: Known Stage 0 Limitations
-To remain strictly honest about safety boundaries:
-- **Lexical vs. Non-Lexical Lifetimes (NLL)**: Stage 0 tracks borrows per lexical scope (`push_scope`/`pop_scope`) rather than fine-grained control-flow liveness.
-- **Control-Flow-Sensitive Move Tracking**: Moving a variable inside only one branch of an `if` marks it moved in the enclosing state conservatively, or requires re-initialization.
-- **Struct Field Partial Moves**: Moving a single field of an `own struct` is not yet tracked independently of the parent struct.
-- **Interior Mutability / Concurrency (`Send`/`Sync`)**: Thread-safety marker traits are **[PLANNED]** for Stage 1.
-- **Integer Overflow**: Signed integer overflow in Stage 0 follows two's-complement wraparound in assembly / C11; checked/saturating arithmetic intrinsics are **[PLANNED]**.
+- Ordinary structs are Copy when their fields are Copy.
+- own structs and mutable references use non-Copy/move semantics.
+- Moving a tracked non-Copy local marks the source as moved; later use is rejected.
+- alloc_bytes returns a tracked owned mutable byte pointer. free_bytes consumes that tracked owner.
+- Supported pointer casts and selected owned-aggregate field paths preserve ownership state.
+
+Known limitations:
+- This is not whole-program alias analysis. Raw pointer copies, pointer arithmetic, foreign calls, and aliases hidden in unsupported aggregates can escape tracking.
+- Partial moves of individual struct fields are not independently modeled.
+- Move state is conservative across control-flow paths; full path-sensitive dataflow is not implemented.
+
+## 2. Borrowing [LIMITED]
+
+- Multiple shared borrows of the same tracked root are permitted.
+- A mutable borrow conflicts with shared or mutable borrows of that root.
+- Direct mutation while a tracked borrow is active is rejected.
+- Multiple mutable borrows of the same tracked root passed to one call are rejected.
+
+The checker primarily uses lexical scopes and tracked root variables. It is not a complete Non-Lexical Lifetime (NLL) implementation. Reborrowing, field-sensitive borrowing, aliasing through arbitrary expressions, and concurrency traits such as Send/Sync are incomplete or planned.
+
+## 3. Lifetime escape checks [LIMITED]
+
+The checker rejects known cases where references or slices derived from local variables escape through supported assignments, struct fields, or return expressions. This does not prove safety for raw pointers, foreign functions, unsafe blocks, or aliasing forms that the current checker cannot trace.
+
+Do not store a reference or slice beyond the lifetime of its source. Prefer returning owned values or borrowing from an input whose lifetime is externally guaranteed.
+
+## 4. Unsafe boundary [LIMITED]
+
+Raw pointer dereference and raw pointer indexing require an unsafe block. Within unsafe code, the programmer is responsible for:
+- pointer validity and provenance;
+- alignment and initialized memory;
+- allocation bounds and lifetime;
+- aliasing and mutation rules;
+- correct interaction with C/OS APIs.
+
+The unsafe keyword is an explicit audit boundary, not a runtime sandbox and not a guarantee that the operation is valid.
+
+## 5. Bounds checking [IMPLEMENTED]
+
+Safe array, slice, and string indexing emits runtime bounds checks. Out-of-range access terminates through a deterministic runtime panic path. Unsafe raw pointer indexing is outside this guarantee.
+
+## 6. Integer overflow [LIMITED]
+
+Unsigned fixed-width arithmetic wraps modulo the type width. Signed overflow is undefined behavior in the current language version; programs must not depend on the observed hardware wraparound. Runtime division by zero and signed minimum divided by negative one are not yet guaranteed to produce a defined language-level trap.
+
+## 7. Validation status
+
+The conformance suite exercises known positive and negative cases. GCC/Clang, ASan, UBSan, differential testing, and mutation fuzzing are being added as CI gates. These checks improve defect discovery but do not prove absence of memory-safety or miscompilation bugs.
+
+Before a 1.0 safety claim, WORST still needs:
+- NLL or an explicitly narrower and formally documented lifetime model;
+- field-sensitive and alias-aware borrow checking;
+- comprehensive ownership tracking across all pointer and aggregate operations;
+- systematic sanitizer and long-running fuzz campaigns;
+- independent review of unsafe intrinsics and runtime boundaries.
