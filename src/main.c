@@ -709,7 +709,7 @@ int main(int argc, char **argv) {
         int run_rc = run_argv(rargv);
         unlink(tmp_bin);
         rmdir(tdir);
-        return run_rc == 0 ? 0 : 1;
+        return run_rc < 0 ? 1 : run_rc;
     }
     if (strcmp(cmd, "fmt") == 0) {
         char *src = read_entire_file(input_path, NULL);
