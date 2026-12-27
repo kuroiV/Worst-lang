@@ -261,8 +261,8 @@ The project includes an experimental LSP server in `tools/worst_lsp.py`. Its doc
 src/          C11 compiler: lexer, parser, semantic analysis, IR, backends
 runtime/      Runtime intrinsics and platform-specific support
 std/          WORST standard-library modules
- tests/pass/  Executable conformance programs
- tests/fail/  Programs that must be rejected by semantic/lexer checks
+tests/pass/   Executable conformance programs
+tests/fail/   Programs that must be rejected by semantic/lexer checks
 tools/        Experimental LSP and developer utilities
 benchmarks/   Benchmark inputs, harness, and recorded measurements
 docs/         Language spec, memory model, bootstrap, roadmap, reports
