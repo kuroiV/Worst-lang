@@ -1051,8 +1051,17 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
             int off = alloc_local(c, NULL, e->type);
             fprintf(c->out, "    mov QWORD PTR [rbp %d], %d\n", off, e->u.enum_init.tag_val);
             if (e->u.enum_init.payload) {
+                Type *pt = e->u.enum_init.payload->type;
                 emit_expr(c, e->u.enum_init.payload);
-                fprintf(c->out, "    mov QWORD PTR [rbp %d], rax\n", off + 8);
+                if (pt && (pt->kind == TY_STRUCT || pt->kind == TY_ARRAY || pt->kind == TY_ENUM)) {
+                    emit_memcpy_to_rbp(c, off + 8, pt->size);
+                } else if (pt && (pt->kind == TY_STR || pt->kind == TY_SLICE)) {
+                    fprintf(c->out, "    mov QWORD PTR [rbp %d], rax\n", off + 8);
+                    fprintf(c->out, "    mov QWORD PTR [rbp %d], rdx\n", off + 16);
+                } else {
+                    fprintf(c->out, "    lea rcx, [rbp %d]\n", off + 8);
+                    emit_store_sized(c, pt ? pt->size : 8, type_is_float(pt));
+                }
             }
             fprintf(c->out, "    lea rax, [rbp %d]\n", off);
             break;
@@ -2182,11 +2191,26 @@ static void emit_stmt(CG64 *c, Stmt *st) {
                     fprintf(c->out, "    mov rax, QWORD PTR [rcx]\n");
                     fprintf(c->out, "    cmp rax, %d\n    jne .L%d\n", arm->tag_val, lnext);
                     if (arm->bind_name) {
-                        int bslot = alloc_local(c, arm->bind_name, type_prim(TY_I64));
+                        Type *bt = arm->bind_type ? arm->bind_type : type_prim(TY_I64);
+                        int bslot = alloc_local(c, arm->bind_name, bt);
                         LocalSlot *bls = &c->locals[c->local_count - 1];
-                        fprintf(c->out, "    mov rax, QWORD PTR [rcx + 8]\n");
-                        if (bls->reg_idx >= 0) fprintf(c->out, "    mov %s, rax\n", callee_regs[bls->reg_idx]);
-                        else fprintf(c->out, "    mov QWORD PTR [rbp %d], rax\n", bslot);
+                        if (bt->kind == TY_STRUCT || bt->kind == TY_ARRAY || bt->kind == TY_ENUM ||
+                            bt->kind == TY_STR || bt->kind == TY_SLICE) {
+                            fprintf(c->out, "    lea rax, [rcx + 8]\n");
+                            emit_memcpy_to_rbp(c, bslot, bt->size);
+                        } else {
+                            fprintf(c->out, "    lea rax, [rcx + 8]\n");
+                            emit_load_sized(c, bt->size, type_is_float(bt));
+                            if (bls->xmm_idx >= 0) {
+                                fprintf(c->out, "    movapd %s, xmm0\n", xmm_regs[bls->xmm_idx]);
+                            } else if (bls->reg_idx >= 0) {
+                                normalize_integer_result(c, bt);
+                                fprintf(c->out, "    mov %s, rax\n", callee_regs[bls->reg_idx]);
+                            } else {
+                                fprintf(c->out, "    lea rcx, [rbp %d]\n", bslot);
+                                emit_store_sized(c, bt->size, type_is_float(bt));
+                            }
+                        }
                     }
                 }
                 emit_stmt(c, arm->body);
