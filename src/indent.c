@@ -29,6 +29,85 @@ static void putn(Buffer *b, const char *s, size_t n) {
 
 static void putsb(Buffer *b, const char *s) { putn(b, s, strlen(s)); }
 
+/*
+ * Replace nested block comments with whitespace while preserving newlines.
+ * This keeps source locations stable and prevents braces/indentation inside
+ * comments from affecting the compatibility normalizer.
+ */
+static char *mask_block_comments(const char *src, int *unterminated,
+                                 SrcLoc *comment_loc) {
+    char *clean = xstrdup(src);
+    int quote = 0, escaped = 0, line_comment = 0, depth = 0;
+    int line = 1, col = 1;
+    *unterminated = 0;
+    *comment_loc = (SrcLoc){NULL, 1, 1};
+
+    for (size_t i = 0; clean[i]; i++) {
+        char c = clean[i];
+        char next = clean[i + 1];
+
+        if (c == '\n') {
+            line++;
+            col = 1;
+            line_comment = 0;
+            if (depth) clean[i] = '\n';
+            continue;
+        }
+
+        if (depth) {
+            if (c == '/' && next == '*') {
+                clean[i] = clean[i + 1] = ' ';
+                depth++;
+                i++;
+                col += 2;
+                continue;
+            }
+            if (c == '*' && next == '/') {
+                clean[i] = clean[i + 1] = ' ';
+                depth--;
+                i++;
+                col += 2;
+                continue;
+            }
+            clean[i] = ' ';
+            col++;
+            continue;
+        }
+
+        if (line_comment) { col++; continue; }
+        if (quote) {
+            if (escaped) escaped = 0;
+            else if (c == '\\') escaped = 1;
+            else if (c == quote) quote = 0;
+            col++;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            quote = c;
+            col++;
+            continue;
+        }
+        if (c == '/' && next == '/') {
+            line_comment = 1;
+            col += 2;
+            i++;
+            continue;
+        }
+        if (c == '/' && next == '*') {
+            *comment_loc = (SrcLoc){NULL, line, col};
+            clean[i] = clean[i + 1] = ' ';
+            depth = 1;
+            i++;
+            col += 2;
+            continue;
+        }
+        col++;
+    }
+
+    if (depth) *unterminated = 1;
+    return clean;
+}
+
 /* Return the end of code before a // comment, ignoring strings. */
 static size_t code_length(const char *s, size_t n) {
     int quote = 0, escaped = 0;
@@ -79,8 +158,13 @@ static int has_explicit_brace(const char *s, size_t n) {
 }
 
 char *normalize_indentation_source(const char *filename, const char *src) {
+    int unterminated_comment = 0;
+    SrcLoc comment_loc;
+    char *clean = mask_block_comments(src, &unterminated_comment, &comment_loc);
+    comment_loc.filename = filename;
+
     int enabled = 0;
-    for (const char *p = src; *p;) {
+    for (const char *p = clean; *p;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
         size_t i = 0;
@@ -89,12 +173,17 @@ char *normalize_indentation_source(const char *filename, const char *src) {
         if (i < n && block_header(p + i, code_n)) { enabled = 1; break; }
         p = e ? e + 1 : p + n;
     }
-    if (!enabled) return xstrdup(src);
+    if (!enabled) { free(clean); return xstrdup(src); }
+    if (unterminated_comment) {
+        worst_error(comment_loc, "unterminated block comment");
+        free(clean);
+        return xstrdup(src);
+    }
 
     Buffer out = {0};
     IndentBlock *stack = NULL;
     size_t depth = 0, stack_cap = 0;
-    const char *p = src;
+    const char *p = clean;
     int line_no = 0, brace_depth = 0, errors_before = g_error_count;
 
     while (*p) {
@@ -213,11 +302,13 @@ char *normalize_indentation_source(const char *filename, const char *src) {
     }
     while (depth) { putsb(&out, "}\n"); depth--; }
     free(stack);
+    free(clean);
     if (g_error_count != errors_before) { free(out.p); return xstrdup(src); }
     return out.p ? out.p : xstrdup(src);
 
 invalid:
     free(stack);
+    free(clean);
     free(out.p);
     return xstrdup(src);
 }
