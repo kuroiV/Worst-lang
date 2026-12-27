@@ -157,15 +157,39 @@ with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
     tf.write(oob_src)
     oob_path = tf.name
 try:
+    panic_results = {}
     for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
         res = subprocess.run([WORST, "run", oob_path, f"--backend={backend}"],
                              capture_output=True, text=True, timeout=10)
+        panic_results[backend] = (res.stdout, res.returncode)
         if res.returncode != 0 and "index out of bounds" in res.stderr:
             ok(f"oob_panic [{backend}]")
         else:
             fail(f"oob_panic [{backend}]", f"rc={res.returncode} stderr={res.stderr}")
+    if len(panic_results) == 2 and panic_results["x86_64"] != panic_results["c"]:
+        fail("oob_panic [differential]", f"x86_64={panic_results['x86_64']!r} vs c={panic_results['c']!r}")
 finally:
     os.unlink(oob_path)
+
+# Non-zero process status is part of backend conformance, not just stdout.
+status_src = "module main; fn main() -> i64 { println_i64(42); return 7; }"
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(status_src)
+    status_path = tf.name
+try:
+    status_results = {}
+    for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+        res = subprocess.run([WORST, "run", status_path, f"--backend={backend}"],
+                             capture_output=True, text=True, timeout=10)
+        status_results[backend] = (res.stdout, res.returncode)
+        if res.stdout == "42\n" and res.returncode == 7:
+            ok(f"nonzero_exit_status [{backend}]")
+        else:
+            fail(f"nonzero_exit_status [{backend}]", f"stdout={res.stdout!r} rc={res.returncode}")
+    if len(status_results) == 2 and status_results["x86_64"] != status_results["c"]:
+        fail("nonzero_exit_status [differential]", f"x86_64={status_results['x86_64']!r} vs c={status_results['c']!r}")
+finally:
+    os.unlink(status_path)
 
 print("\n=== 7. Adversarial & Fuzzing Tests (Crash Resistance) ===")
 deep_expr = "module main;\nfn main() -> i64 {\n    let x: i64 = " + ("(" * 400) + "1" + (")" * 400) + ";\n    return x;\n}\n"
