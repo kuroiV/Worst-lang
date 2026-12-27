@@ -1,0 +1,18 @@
+module main;
+
+enum Message {
+    Text(str),
+}
+
+fn main() -> i64 {
+    let message = Message::Text("worst");
+    match message {
+        Message::Text(text) => {
+            if text.len == 5 as usize {
+                return 0;
+            }
+            return 1;
+        },
+    }
+    return 2;
+}
