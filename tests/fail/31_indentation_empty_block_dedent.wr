@@ -1,0 +1,5 @@
+fn empty() -> i64:
+    // comments do not make a block non-empty
+
+fn main() -> i64:
+    return 0
