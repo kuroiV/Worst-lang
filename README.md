@@ -207,8 +207,8 @@ WORST_CC=clang WORST_SANITIZE=1 worst run main.wr --backend=c
 | Reference/slice escape checks | Limited |
 | Raw pointers behind `unsafe` | Limited; programmer-audited |
 | Generic syntax and monomorphization | Experimental |
-| Character literals | Implemented as single-byte values; Unicode scalar semantics are planned |
-| Empty or raw-newline character literals | Rejected by the lexer |
+| Character literals | Exactly one byte; Unicode scalar semantics are planned |
+| Empty, raw-newline, multi-byte, or incomplete-escape character literals | Rejected with source-located lexer diagnostics |
 | Indentation-delimited blocks | Experimental |
 | ARM64 and WASM targets | Experimental / target-dependent |
 | Full NLL, traits, async runtime, production self-hosting | Not implemented |
