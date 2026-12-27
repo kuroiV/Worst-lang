@@ -757,9 +757,16 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 e->u.mcall.auto_ref_mut = sig->param_types[0]->is_mut;
             }
             bool recv_mut = rt->kind == TY_REF ? rt->is_mut : e->u.mcall.auto_ref_mut;
-            const char *recv_root = expr_borrowed_root(s, e->u.mcall.recv, &recv_mut);
-            if (!recv_root) recv_root = extract_root_var(e->u.mcall.recv);
-            if (e->u.mcall.auto_ref && recv_root) {
+            const char *recv_root = extract_root_var(e->u.mcall.recv);
+            VarSym *recv_var = recv_root ? lookup_var(s, recv_root) : NULL;
+            bool recv_uses_existing_borrow = recv_var && recv_var->borrowed_from;
+            if (recv_uses_existing_borrow) {
+                recv_root = recv_var->borrowed_from;
+                recv_mut = recv_var->borrow_is_mut;
+            } else if (!recv_root) {
+                recv_root = expr_borrowed_root(s, e->u.mcall.recv, &recv_mut);
+            }
+            if (e->u.mcall.auto_ref && recv_root && !recv_uses_existing_borrow) {
                 VarSym *target = lookup_var(s, recv_root);
                 if (target && ((recv_mut && (target->shared_borrows > 0 || target->mut_borrows > 0)) ||
                                (!recv_mut && target->mut_borrows > 0))) {
