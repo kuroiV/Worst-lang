@@ -192,7 +192,7 @@ try:
 finally:
     os.unlink(align_path)
 
-print("\n=== 6c. Standard-library overflow guards ===")
+print("\n=== 6c. Standard-library runtime guards ===")
 overflow_cases = [
     ("arena_size_overflow",
      "module main; import mem; fn main() -> i64 { let mut a = arena_new(16 as usize); a.alloc((0 as usize) - (1 as usize)); return 0; }",
@@ -215,6 +215,18 @@ overflow_cases = [
     ("map_non_power_of_two_capacity",
      "module main; import map; fn main() -> i64 { let mut m = map_i64_new(); m.rehash(24 as usize); return 0; }",
      "HashMapI64 capacity must be a power of two"),
+    ("nn_null_relu_input",
+     "module main; import nn; fn main() -> i64 { relu_inplace(0 as *mut f64, 1 as usize); return 0; }",
+     "relu_inplace received a null input pointer"),
+    ("tensor_null_output",
+     "module main; import tensor; fn main() -> i64 { tensor_fill(0 as *mut f64, 1 as usize, 0.0); return 0; }",
+     "tensor_fill received a null output pointer"),
+    ("hash_null_input",
+     "module main; import hash; fn main() -> i64 { fnv1a_64(0 as *u8, 1 as usize); return 0; }",
+     "fnv1a_64 received a null input pointer"),
+    ("sort_null_input",
+     "module main; import sort; fn main() -> i64 { sort_i64(0 as *mut i64, 2 as usize); return 0; }",
+     "sort_i64 received a null input pointer"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:

@@ -1,6 +1,7 @@
 module nn;
 
 pub fn relu_inplace(x: *mut f64, n: usize) -> void {
+    if n > (0 as usize) && (x as usize) == (0 as usize) { panic("relu_inplace received a null input pointer"); }
     unsafe {
         for i in 0..(n as i64) {
             if x[i] < 0.0 {
@@ -11,6 +12,9 @@ pub fn relu_inplace(x: *mut f64, n: usize) -> void {
 }
 
 pub fn relu_backward(x: *f64, dout: *f64, dx: *mut f64, n: usize) -> void {
+    if n > (0 as usize) && ((x as usize) == (0 as usize) || (dout as usize) == (0 as usize) || (dx as usize) == (0 as usize)) {
+        panic("relu_backward received a null buffer pointer");
+    }
     unsafe {
         for i in 0..(n as i64) {
             if x[i] > 0.0 {
@@ -23,6 +27,12 @@ pub fn relu_backward(x: *f64, dout: *f64, dx: *mut f64, n: usize) -> void {
 }
 
 pub fn dense_forward(x: *f64, w: *f64, b: *f64, out: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    if out_dim > (0 as usize) && ((b as usize) == (0 as usize) || (out as usize) == (0 as usize)) {
+        panic("dense_forward received a null output or bias pointer");
+    }
+    if in_dim > (0 as usize) && out_dim > (0 as usize) && ((x as usize) == (0 as usize) || (w as usize) == (0 as usize)) {
+        panic("dense_forward received a null input or weight pointer");
+    }
     let ind: i64 = in_dim as i64;
     let outd: i64 = out_dim as i64;
     unsafe {
@@ -38,6 +48,12 @@ pub fn dense_forward(x: *f64, w: *f64, b: *f64, out: *mut f64, in_dim: usize, ou
 }
 
 pub fn dense_backward_w(x: *f64, dout: *f64, dw: *mut f64, db: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    if out_dim > (0 as usize) && ((dout as usize) == (0 as usize) || (db as usize) == (0 as usize)) {
+        panic("dense_backward_w received a null output-gradient pointer");
+    }
+    if in_dim > (0 as usize) && out_dim > (0 as usize) && ((x as usize) == (0 as usize) || (dw as usize) == (0 as usize)) {
+        panic("dense_backward_w received a null input or weight-gradient pointer");
+    }
     let ind: i64 = in_dim as i64;
     let outd: i64 = out_dim as i64;
     unsafe {
@@ -53,6 +69,12 @@ pub fn dense_backward_w(x: *f64, dout: *f64, dw: *mut f64, db: *mut f64, in_dim:
 }
 
 pub fn dense_backward_x(w: *f64, dout: *f64, dx: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    if in_dim > (0 as usize) && (dx as usize) == (0 as usize) {
+        panic("dense_backward_x received a null input-gradient pointer");
+    }
+    if in_dim > (0 as usize) && out_dim > (0 as usize) && ((w as usize) == (0 as usize) || (dout as usize) == (0 as usize)) {
+        panic("dense_backward_x received a null weight or output-gradient pointer");
+    }
     let ind: i64 = in_dim as i64;
     let outd: i64 = out_dim as i64;
     unsafe {
@@ -70,6 +92,9 @@ pub fn dense_backward_x(w: *f64, dout: *f64, dx: *mut f64, in_dim: usize, out_di
 }
 
 pub fn sgd_step(param: *mut f64, grad: *mut f64, n: usize, lr: f64) -> void {
+    if n > (0 as usize) && ((param as usize) == (0 as usize) || (grad as usize) == (0 as usize)) {
+        panic("sgd_step received a null parameter or gradient pointer");
+    }
     unsafe {
         for i in 0..(n as i64) {
             param[i] = param[i] - lr * grad[i];
@@ -81,6 +106,7 @@ pub fn sgd_step(param: *mut f64, grad: *mut f64, n: usize, lr: f64) -> void {
 pub fn softmax_inplace(x: *mut f64, n: usize) -> void {
     let len: i64 = n as i64;
     if len <= 0 { return; }
+    if (x as usize) == (0 as usize) { panic("softmax_inplace received a null input pointer"); }
     unsafe {
         let mut mx: f64 = x[0];
         for i in 1..len {
@@ -101,6 +127,8 @@ pub fn softmax_inplace(x: *mut f64, n: usize) -> void {
 pub fn layer_norm_inplace(x: *mut f64, n: usize, eps: f64) -> void {
     let len: i64 = n as i64;
     if len <= 0 { return; }
+    if (x as usize) == (0 as usize) { panic("layer_norm_inplace received a null input pointer"); }
+    if eps <= 0.0 { panic("layer_norm_inplace requires a positive epsilon"); }
     let inv_n: f64 = 1.0 / (len as f64);
     unsafe {
         let mut mean: f64 = 0.0;
@@ -123,6 +151,7 @@ pub fn layer_norm_inplace(x: *mut f64, n: usize, eps: f64) -> void {
 pub fn argmax_f64(x: *f64, n: usize) -> i64 {
     let len: i64 = n as i64;
     if len <= 0 { return -1; }
+    if (x as usize) == (0 as usize) { panic("argmax_f64 received a null input pointer"); }
     unsafe {
         let mut best_i: i64 = 0;
         let mut best_v: f64 = x[0];
@@ -139,6 +168,9 @@ pub fn argmax_f64(x: *f64, n: usize) -> i64 {
 pub fn mse_loss(pred: *f64, target: *f64, n: usize) -> f64 {
     let len: i64 = n as i64;
     if len <= 0 { return 0.0; }
+    if (pred as usize) == (0 as usize) || (target as usize) == (0 as usize) {
+        panic("mse_loss received a null input pointer");
+    }
     let mut acc: f64 = 0.0;
     unsafe {
         for i in 0..len {
@@ -152,6 +184,9 @@ pub fn mse_loss(pred: *f64, target: *f64, n: usize) -> f64 {
 pub fn mse_loss_grad(pred: *f64, target: *f64, dpred: *mut f64, n: usize) -> f64 {
     let len: i64 = n as i64;
     if len <= 0 { return 0.0; }
+    if (pred as usize) == (0 as usize) || (target as usize) == (0 as usize) || (dpred as usize) == (0 as usize) {
+        panic("mse_loss_grad received a null buffer pointer");
+    }
     let scale: f64 = 2.0 / (len as f64);
     let mut acc: f64 = 0.0;
     unsafe {
@@ -166,6 +201,10 @@ pub fn mse_loss_grad(pred: *f64, target: *f64, dpred: *mut f64, n: usize) -> f64
 
 pub fn adam_step_scalar(param: *mut f64, grad: *mut f64, m: *mut f64, v: *mut f64, lr: f64, step: i64) -> void {
     if step <= 0 { return; }
+    if (param as usize) == (0 as usize) || (grad as usize) == (0 as usize) ||
+       (m as usize) == (0 as usize) || (v as usize) == (0 as usize) {
+        panic("adam_step_scalar received a null buffer pointer");
+    }
     let beta1: f64 = 0.9;
     let beta2: f64 = 0.999;
     let eps: f64 = 0.00000001;
