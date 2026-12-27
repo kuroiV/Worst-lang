@@ -113,6 +113,7 @@ for label, source in [
     ("integer_u64_overflow", "module main; fn main() -> i64 { return 18446744073709551616; }"),
     ("integer_decimal_overflow", "module main; fn main() -> i64 { return 999999999999999999999999999999; }"),
     ("integer_binary_overflow", "module main; fn main() -> i64 { return 0b11111111111111111111111111111111111111111111111111111111111111111; }"),
+    ("integer_hex_overflow", "module main; fn main() -> i64 { return 0x10000000000000000; }"),
     ("float_overflow", "module main; fn main() -> f64 { return 1e9999; }"),
 ]:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
