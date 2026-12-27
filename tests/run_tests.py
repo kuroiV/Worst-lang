@@ -494,6 +494,16 @@ for args, marker in [
 
 # Exercise the same CLI paths with nested multiline block comments, including
 # braces and indentation-looking syntax inside the comments.
+decoy_fixture = "tests/pass/45_block_comment_header_decoy.wr"
+decoy = subprocess.run([WORST, "check", decoy_fixture],
+                       capture_output=True, text=True, timeout=10)
+if decoy.returncode == 0:
+    ok("brace syntax ignores indentation-like block-comment contents")
+else:
+    fail("brace syntax ignores indentation-like block-comment contents",
+         f"rc={decoy.returncode} stdout={decoy.stdout!r} stderr={decoy.stderr!r}")
+
+
 comment_fixture = "tests/pass/44_indentation_block_comments.wr"
 for args, marker in [
     (["check", comment_fixture], None),
