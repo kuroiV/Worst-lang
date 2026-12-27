@@ -305,6 +305,10 @@ static Type *resolve_ts(Sema *s, TypeSpec *ts) {
         case TS_REF:  return type_ref(resolve_ts(s, ts->inner), ts->is_mut);
         case TS_ARRAY: {
             Type *elem = resolve_ts(s, ts->inner);
+            if (elem->size != 0 && ts->array_len > SIZE_MAX / elem->size) {
+                worst_error(ts->loc, "array type size overflows the target address space");
+                return type_prim(TY_ERROR);
+            }
             return type_array(elem, ts->array_len);
         }
         case TS_SLICE: return type_slice(resolve_ts(s, ts->inner));
@@ -990,6 +994,11 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 }
             }
             if (!elem_t) elem_t = type_prim(TY_I64);
+            if (elem_t->size != 0 && e->u.array_lit.elem_count > SIZE_MAX / elem_t->size) {
+                worst_error(e->loc, "array literal size overflows the target address space");
+                e->type = type_prim(TY_ERROR);
+                return e->type;
+            }
             e->type = type_array(elem_t, e->u.array_lit.elem_count);
             return e->type;
         }
@@ -1157,9 +1166,11 @@ static void check_stmt(Sema *s, Stmt *st) {
     }
 }
 
-static size_t align_up(size_t val, size_t align) {
-    if (align <= 1) return val;
-    return (val + align - 1) & ~(align - 1);
+static bool checked_align_up(size_t val, size_t align, size_t *out) {
+    if (align <= 1) { *out = val; return true; }
+    if (val > SIZE_MAX - (align - 1)) return false;
+    *out = (val + align - 1) & ~(align - 1);
+    return true;
 }
 
 bool sema_analyze(Program *prog) {
@@ -1222,6 +1233,7 @@ bool sema_analyze(Program *prog) {
         st->fields = xcalloc(sd->field_count, sizeof(FieldDef));
         size_t offset = 0;
         size_t max_align = 1;
+        bool layout_ok = true;
         for (size_t f = 0; f < sd->field_count; f++) {
             Type *ft = resolve_ts(&s, sd->fields[f].ts);
             /* Pointer fields in an own struct are owned by that aggregate. */
@@ -1231,16 +1243,27 @@ bool sema_analyze(Program *prog) {
                 ft = type_prim(TY_ERROR);
             }
             size_t fa = ft->align ? ft->align : 1;
-            offset = align_up(offset, fa);
+            size_t field_offset = 0;
+            if (!checked_align_up(offset, fa, &field_offset) || ft->size > SIZE_MAX - field_offset) {
+                worst_error(sd->loc, "struct '%s' layout size overflows the target address space", sd->name);
+                layout_ok = false;
+                field_offset = 0;
+            }
             st->fields[f].name = xstrdup(sd->fields[f].name);
             st->fields[f].type = ft;
-            st->fields[f].offset = offset;
-            offset += ft->size;
+            st->fields[f].offset = field_offset;
+            if (layout_ok) offset = field_offset + ft->size;
             if (fa > max_align) max_align = fa;
         }
-        st->align = max_align;
-        st->size = align_up(offset, max_align);
-        if (st->size == 0) st->size = 1;
+        size_t final_size = 0;
+        if (!layout_ok || !checked_align_up(offset, max_align, &final_size)) {
+            if (layout_ok) worst_error(sd->loc, "struct '%s' final alignment overflows the target address space", sd->name);
+            st->size = 0;
+            st->align = 1;
+        } else {
+            st->align = max_align;
+            st->size = final_size ? final_size : 1;
+        }
         st->resolved = true;
     }
 
@@ -1260,8 +1283,15 @@ bool sema_analyze(Program *prog) {
                 }
             }
         }
-        et->align = 8;
-        et->size = 8 + align_up(max_payload, 8);
+        size_t payload_size = 0;
+        if (!checked_align_up(max_payload, 8, &payload_size) || payload_size > SIZE_MAX - 8) {
+            worst_error(ed->loc, "enum '%s' layout size overflows the target address space", ed->name);
+            et->size = 0;
+            et->align = 1;
+        } else {
+            et->align = 8;
+            et->size = 8 + payload_size;
+        }
         et->resolved = true;
     }
 
