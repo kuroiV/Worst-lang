@@ -474,6 +474,23 @@ for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
         fail(f"cli {' '.join(args[:2])}", res.stderr)
 
 
+print("\\n=== 8b. Indentation Syntax Tooling Integration ===")
+indent_fixture = "tests/pass/42_indentation_blocks.wr"
+for args, marker in [
+    (["check", indent_fixture], None),
+    (["lint", indent_fixture], None),
+    (["doc", indent_fixture], "# Module"),
+    (["ir", indent_fixture], "fn"),
+    (["fmt", indent_fixture], "{"),
+]:
+    res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
+    if res.returncode == 0 and (marker is None or marker in res.stdout):
+        ok(f"indentation {args[0]}")
+    else:
+        fail(f"indentation {args[0]}",
+             f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+
+
 print("\n=== 9. Security Regression Tests ===")
 marker = os.path.join(tempfile.gettempdir(), "worst_cmd_inj_marker")
 if os.path.exists(marker):
