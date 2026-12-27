@@ -1,5 +1,12 @@
 module csv;
 
+fn checked_csv_len(len: usize) -> i64 {
+    if len > 9223372036854775807 as usize {
+        panic("CsvBuf length exceeds supported i64 index range");
+    }
+    return len as i64;
+}
+
 own struct CsvBuf {
     data: *mut u8,
     len: usize,
@@ -10,6 +17,10 @@ own struct CsvBuf {
 impl CsvBuf {
     fn ensure(self: &mut CsvBuf, extra: usize) -> void {
         let max_value: usize = (0 as usize) - (1 as usize);
+        let max_index: usize = 9223372036854775807 as usize;
+        if self.len > max_index || extra > max_index - self.len {
+            panic("CsvBuf length exceeds supported i64 index range");
+        }
         if extra > max_value - self.len {
             panic("CsvBuf length overflow");
         }
@@ -96,9 +107,10 @@ impl CsvBuf {
     }
 
     pub fn count_rows(self: &CsvBuf) -> usize {
+        let n: i64 = checked_csv_len(self.len);
         let mut rows: usize = 0 as usize;
         unsafe {
-            for i in 0..(self.len as i64) {
+            for i in 0..n {
                 if self.data[i] == (10 as u8) {
                     rows = rows + (1 as usize);
                 }
