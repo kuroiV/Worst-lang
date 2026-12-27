@@ -117,6 +117,8 @@ Exact intrinsic signatures are defined by builtin registration and runtime/worst
 ## 9. Diagnostics and conformance
 Diagnostics include source filename, line, and column, followed by an error or warning message. Error text is not yet a stable machine-readable interface. The compiler should provide a cause and a practical suggestion when it can do so without guessing.
 
+The parser enforces a maximum recursive nesting depth of 256 for expressions, unary operators, types, and statements/blocks. Inputs exceeding the limit are rejected with a source-located diagnostic rather than being allowed to exhaust the compiler process stack. This is an implementation resource limit, not a semantic language limit, and may be adjusted in later compiler versions.
+
 The conformance suite lives in tests/pass and tests/fail. Differential tests compare output and exit status between available backends. Sanitizer and fuzz jobs are quality gates, not proofs that the compiler is free of defects.
 
 ## 10. Explicit non-goals for version 0.2.3
