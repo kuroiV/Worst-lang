@@ -1,0 +1,13 @@
+module main;
+
+struct Text {
+    value: str,
+}
+
+fn main() -> i64 {
+    let text = Text { value: "hello" };
+    if text.value.len == 5 as usize {
+        return 0;
+    }
+    return 1;
+}
