@@ -608,9 +608,32 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 e->type = type_prim(TY_ERROR);
                 return e->type;
             }
+            if (op == TOK_ANDAND || op == TOK_OROR) {
+                if (lt->kind != TY_BOOL || rt->kind != TY_BOOL) {
+                    worst_error(e->loc,
+                                "logical operator requires bool operands, got '%s' and '%s'",
+                                type_to_str(lt), type_to_str(rt));
+                    e->type = type_prim(TY_ERROR);
+                    return e->type;
+                }
+                e->type = type_prim(TY_BOOL);
+                return e->type;
+            }
             if (op == TOK_EQEQ || op == TOK_NEQ || op == TOK_LT ||
-                op == TOK_LE || op == TOK_GT || op == TOK_GE ||
-                op == TOK_ANDAND || op == TOK_OROR) {
+                op == TOK_LE || op == TOK_GT || op == TOK_GE) {
+                if (!type_equals(lt, rt)) {
+                    worst_error(e->loc, "comparison type mismatch: '%s' vs '%s'",
+                                type_to_str(lt), type_to_str(rt));
+                    e->type = type_prim(TY_ERROR);
+                    return e->type;
+                }
+                if ((op == TOK_LT || op == TOK_LE || op == TOK_GT || op == TOK_GE) &&
+                    !type_is_numeric(lt)) {
+                    worst_error(e->loc, "ordered comparison requires numeric operands, got '%s'",
+                                type_to_str(lt));
+                    e->type = type_prim(TY_ERROR);
+                    return e->type;
+                }
                 e->type = type_prim(TY_BOOL);
                 return e->type;
             }
