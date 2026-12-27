@@ -50,4 +50,5 @@ A passing CI run is evidence for the cases executed, not a proof of safety. Vers
 - Direct reads of a root variable during an active mutable borrow are now rejected; access through the active reference remains the permitted path. A negative regression covers copying the original variable while `&mut` is live.
 - x86_64 struct literals now copy nested struct/array/enum fields by value instead of storing the temporary aggregate address; the byte-copy helper handles 8/4/2/1-byte tails without overread. Regressions cover method access through a mutable reference and a 3-byte array field.
 - Enum payload construction and match-pattern binding now preserve the resolved payload type and copy aggregate payloads by value (including non-word-sized arrays); string/slice payloads preserve both pointer and length words.
+- x86_64 struct literal initialization now stores both pointer and length words for `str` and slice fields; dedicated differential regressions cover both field kinds.
 - Parallel work partitioning uses overflow-safe ceiling division and range ends; matrix multiplication rejects dimensions whose `n * n` element count would overflow `size_t`.
