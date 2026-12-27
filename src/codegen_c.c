@@ -424,13 +424,13 @@ static void emit_c_expr(CGC *c, Expr *e) {
             emit_c_expr(c, e->u.slice.lo);
             fputs("), (size_t)(", out);
             emit_c_expr(c, e->u.slice.hi);
-            if (at->kind == TY_ARRAY) fprintf(out, "), %zu, sizeof(", at->array_len);
+            if (at->kind == TY_ARRAY) fprintf(out, "), %zu, ", at->array_len);
             else {
                 fputs("), ", out);
                 emit_c_expr(c, e->u.slice.arr);
-                fputs(".len, sizeof(", out);
+                fputs(".len, ", out);
             }
-            fprintf(out, "%zu))", at->kind == TY_STR ? (size_t)1 : (at->elem ? at->elem->size : (size_t)0));
+            fprintf(out, "%zu)", at->kind == TY_STR ? (size_t)1 : (at->elem ? at->elem->size : (size_t)0));
             break;
         }
         case EXPR_STRUCT_LIT:
