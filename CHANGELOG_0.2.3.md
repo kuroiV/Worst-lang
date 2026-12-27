@@ -24,3 +24,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 
 - Make borrow replacement transactional: a rejected reference assignment no longer releases the destination's existing loan or corrupts source borrow counters.
 - Add a regression proving a failed replacement cannot make the previous owner appear available for a conflicting mutable borrow.
+
+- Reject ownership moves while the source has active shared or mutable borrows; failed moves preserve the source ownership state.
+- Add a regression for moving an allocated owner while a reference to its binding remains active.
