@@ -19,5 +19,9 @@ fn main() -> i64 {
         free_bytes(p);
         if write_result != -1 { return 9; }
     }
+    let before_ns: u64 = clock_ns();
+    worst_sleep_ms(1);
+    let after_ns: u64 = clock_ns();
+    if before_ns == (0 as u64) || after_ns < before_ns { return 10; }
     return 0;
 }

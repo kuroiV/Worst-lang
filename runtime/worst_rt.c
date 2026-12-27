@@ -2,6 +2,7 @@
 #include "worst_rt.h"
 #include <math.h>
 #include <limits.h>
+#include <errno.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -88,17 +89,21 @@ void worst_panic(worst_str s) {
 }
 
 uint64_t worst_clock_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    struct timespec ts = {0, 0};
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
 void worst_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
-    struct timespec ts;
-    ts.tv_sec = (time_t)(ms / 1000);
-    ts.tv_nsec = (long)((ms % 1000) * 1000000L);
-    nanosleep(&ts, NULL);
+    struct timespec request;
+    struct timespec remaining;
+    request.tv_sec = (time_t)(ms / 1000);
+    request.tv_nsec = (long)((ms % 1000) * 1000000L);
+    while (nanosleep(&request, &remaining) != 0) {
+        if (errno != EINTR) return;
+        request = remaining;
+    }
 }
 
 double worst_exp_f64(double x) { return exp(x); }
