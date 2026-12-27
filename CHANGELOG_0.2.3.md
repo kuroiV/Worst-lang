@@ -30,3 +30,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 
 - Reject array type/literal sizes and struct/enum layouts that overflow the target address space; use checked alignment and addition before computing aggregate offsets.
 - Add a compile-fail regression for an array field whose element-count multiplication overflows size_t.
+
+- Validate both slice endpoints in the native runtime: reject reversed ranges and ends beyond the source length before computing the resulting length.
+- Update C11 and x86-64 code generation to use the shared range-check helper and add runtime regressions for both invalid cases.
