@@ -74,3 +74,8 @@ A tracked value cannot be moved while any shared or mutable borrow of its storag
 ## 10. Checked aggregate layout arithmetic
 
 Array type and literal sizes, struct field offsets and final padding, and enum payload layouts are checked before size arithmetic. Layout overflow produces a source-located semantic error instead of wrapping size_t calculations and emitting an undersized object layout. This is a compiler layout guarantee, not a runtime bounds or allocator guarantee. Regression coverage is in tests/fail/41_array_type_size_overflow.wr.
+
+
+## 11. Slice range validation
+
+Every checked slice operation validates both endpoints: the start must not exceed the end, and the end must not exceed the source length. The runtime computes the resulting length only after validation, preventing size_t underflow for reversed ranges. Raw-pointer slices remain the responsibility of unsafe code.
