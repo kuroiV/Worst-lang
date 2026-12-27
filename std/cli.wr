@@ -13,8 +13,9 @@ pub fn is_digit(b: u8) -> bool {
 
 pub fn eq_bytes(a: *u8, b: *u8, len: usize) -> bool {
     let n: i64 = checked_cli_len(len);
-    if len > (0 as usize) && ((a as usize) == (0 as usize) || (b as usize) == (0 as usize)) {
-        panic("eq_bytes received a null buffer pointer");
+    if len > (0 as usize) {
+        if a == (0 as *u8) { panic("eq_bytes received a null buffer pointer"); }
+        if b == (0 as *u8) { panic("eq_bytes received a null buffer pointer"); }
     }
     unsafe {
         for i in 0..n {
@@ -29,7 +30,7 @@ pub fn eq_bytes(a: *u8, b: *u8, len: usize) -> bool {
 pub fn parse_i64_bytes(ptr: *u8, len: usize, fallback: i64) -> i64 {
     let n: i64 = checked_cli_len(len);
     if len == (0 as usize) { return fallback; }
-    if (ptr as usize) == (0 as usize) { panic("parse_i64_bytes received a null input pointer"); }
+    if ptr == (0 as *u8) { panic("parse_i64_bytes received a null input pointer"); }
     let mut i: i64 = 0;
     let mut neg: bool = false;
     unsafe {
