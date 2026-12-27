@@ -1,6 +1,6 @@
 CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Werror -Isrc
-SRCS = src/main.c src/lexer.c src/parser.c src/sema.c src/codegen_x86_64.c src/codegen_c.c src/codegen_wasm.c src/codegen_arm64.c src/fmt.c src/ir_ssa.c
+SRCS = src/main.c src/indent.c src/lexer.c src/parser.c src/sema.c src/codegen_x86_64.c src/codegen_c.c src/codegen_wasm.c src/codegen_arm64.c src/fmt.c src/ir_ssa.c
 OBJS = $(SRCS:.c=.o)
 TARGET = worst
 
