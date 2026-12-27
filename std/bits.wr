@@ -39,7 +39,17 @@ pub fn next_pow2_u64(x: u64) -> u64 {
 }
 
 pub fn align_up(val: usize, align: usize) -> usize {
-    if align <= (1 as usize) { return val; }
+    if align == (0 as usize) {
+        panic("align_up requires a nonzero power-of-two alignment");
+    }
+    if align == (1 as usize) { return val; }
     let mask: usize = align - (1 as usize);
+    if (align & mask) != (0 as usize) {
+        panic("align_up requires a nonzero power-of-two alignment");
+    }
+    let max_value: usize = (0 as usize) - (1 as usize);
+    if val > max_value - mask {
+        panic("align_up overflow");
+    }
     return (val + mask) & (0 as usize - align);
 }

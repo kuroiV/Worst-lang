@@ -16,7 +16,13 @@ fn main() -> i64 {
     arena.destroy();
     if val == 106 {
         println_i64(val);
-        return 0;
+    } else {
+        return 1;
     }
-    return 1;
+    let min_value: i64 = -9223372036854775807 - 1;
+    if abs_i64(min_value) != min_value { return 2; }
+    if gcd_i64(min_value, 0) != min_value { return 3; }
+    if gcd_i64(min_value, 2) != 2 { return 4; }
+    if gcd_i64(-48, 18) != 6 { return 5; }
+    return 0;
 }

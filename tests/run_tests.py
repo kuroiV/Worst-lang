@@ -171,6 +171,27 @@ try:
 finally:
     os.unlink(oob_path)
 
+print("\n=== 6b. Standard-library alignment contract ===")
+align_src = "module main; import bits; fn main() -> i64 { return align_up(13 as usize, 3 as usize) as i64; }"
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(align_src)
+    align_path = tf.name
+try:
+    align_results = {}
+    for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+        res = subprocess.run([WORST, "run", align_path, f"--backend={backend}"],
+                             capture_output=True, text=True, timeout=10)
+        align_results[backend] = (res.stdout, res.returncode)
+        if res.returncode != 0 and "align_up requires a nonzero power-of-two alignment" in res.stderr:
+            ok(f"align_up_rejects_non_power_of_two [{backend}]")
+        else:
+            fail(f"align_up_rejects_non_power_of_two [{backend}]",
+                 f"rc={res.returncode} stderr={res.stderr}")
+    if len(align_results) == 2 and align_results["x86_64"] != align_results["c"]:
+        fail("align_up [differential]", f"x86_64={align_results['x86_64']!r} vs c={align_results['c']!r}")
+finally:
+    os.unlink(align_path)
+
 # Non-zero process status is part of backend conformance, not just stdout.
 status_src = "module main; fn main() -> i64 { println_i64(42); return 7; }"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
