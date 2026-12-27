@@ -1,0 +1,14 @@
+module main;
+
+struct Data {
+    bytes: []u8,
+}
+
+fn main() -> i64 {
+    let raw: [3]u8 = [2 as u8, 4 as u8, 6 as u8];
+    let data = Data { bytes: raw[0..3] };
+    if data.bytes.len == 3 as usize && data.bytes[2] == 6 as u8 {
+        return 0;
+    }
+    return 1;
+}
