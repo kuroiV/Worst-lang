@@ -17,6 +17,8 @@
 
 ## First milestone: indentation syntax (before 0.3)
 
+Detailed candidate grammar and migration acceptance tests: [INDENTATION_SYNTAX.md](INDENTATION_SYNTAX.md). Current source inventory and honest feature status: [CAPABILITY_AUDIT.md](CAPABILITY_AUDIT.md).
+
 Target syntax:
 
 ```worst
