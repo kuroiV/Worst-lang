@@ -1,0 +1,9 @@
+/* A comment before an indentation-delimited function header. */
+fn main() -> i64:
+    /* A same-line prefix comment must behave like whitespace. */ let answer = 42
+
+    if answer == 42 /* trailing header comment */:
+        /* Nested prefix comment: /* inner */ still whitespace. */
+        return answer - 42
+    else:
+        return 1
