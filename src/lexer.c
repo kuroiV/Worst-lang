@@ -267,16 +267,17 @@ TokenList lex_source(const char *filename, const char *src) {
                 errno = 0;
                 char *end = NULL;
                 unsigned long long value;
+                int parse_base = 10;
+                const char *digits = clean;
                 if (ci > 2 && clean[0] == '0' && (clean[1] == 'b' || clean[1] == 'B')) {
-                    value = strtoull(clean + 2, &end, 2);
-                    if (end == clean + 2 || *end != '\0') {
-                        errno = EINVAL;
-                    }
-                } else {
-                    value = strtoull(clean, &end, 0);
-                    if (end == clean || *end != '\0') {
-                        errno = EINVAL;
-                    }
+                    parse_base = 2;
+                    digits = clean + 2;
+                } else if (ci > 2 && clean[0] == '0' && (clean[1] == 'x' || clean[1] == 'X')) {
+                    parse_base = 16;
+                }
+                value = strtoull(digits, &end, parse_base);
+                if (end == digits || *end != '\\0') {
+                    errno = EINVAL;
                 }
                 /* Keep the full u64 bit-pattern: the language uses these values
                  * for hashes, masks and RNG constants even though the AST field
