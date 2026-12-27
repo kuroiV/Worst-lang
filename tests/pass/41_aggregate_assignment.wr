@@ -8,6 +8,10 @@ struct Outer {
     inner: Inner,
 }
 
+struct Packet {
+    bytes: [3]u8,
+}
+
 fn main() -> i64 {
     let mut target = Outer { inner: Inner { value: 1 } };
     let source = Outer { inner: Inner { value: 42 } };
@@ -16,8 +20,19 @@ fn main() -> i64 {
         return 1;
     }
     target = source;
-    if target.inner.value == 42 {
+    if target.inner.value != 42 {
+        return 2;
+    }
+
+    let mut target_packet = Packet { bytes: [1 as u8, 1 as u8, 1 as u8] };
+    let source_packet = Packet { bytes: [7 as u8, 8 as u8, 9 as u8] };
+    target_packet.bytes = source_packet.bytes;
+    if target_packet.bytes[2] != 9 as u8 {
+        return 3;
+    }
+    target_packet = source_packet;
+    if target_packet.bytes[0] == 7 as u8 && target_packet.bytes[2] == 9 as u8 {
         return 0;
     }
-    return 2;
+    return 4;
 }
