@@ -105,6 +105,7 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "38_logical_non_bool.wr": "logical operator requires bool operands",
             "39_borrow_assignment_transaction.wr": "cannot borrow 'a' as mutable more than once",
             "40_move_while_borrowed.wr": "cannot move 'ptr' while it is borrowed",
+            "41_array_type_size_overflow.wr": "array type size overflows the target address space",
         }
         expected_hint = hint_by_test.get(os.path.basename(path))
         if expected_hint and expected_hint not in res.stderr:
