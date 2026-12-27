@@ -1,0 +1,16 @@
+module main;
+
+fn main() -> i64 {
+    let max_value: u64 = 18446744073709551615;
+    let wrapped_add: u64 = max_value + 1;
+    let wrapped_sub: u64 = 0 - 1;
+    let high_bit: u64 = 9223372036854775808;
+    let signed_max_as_unsigned: u64 = 9223372036854775807;
+    let quotient: u64 = high_bit / 2;
+
+    if wrapped_add != 0 { return 1; }
+    if wrapped_sub != max_value { return 2; }
+    if high_bit <= signed_max_as_unsigned { return 3; }
+    if quotient != 4611686018427387904 { return 4; }
+    return 0;
+}
