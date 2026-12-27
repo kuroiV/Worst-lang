@@ -473,28 +473,36 @@ static void set_var_borrow(Sema *s, VarSym *dest, const char *root, bool is_mut,
         worst_error(loc, "cannot store reference to shorter-lived local '%s' in '%s'; keep the borrow within the source scope or store an owned value", root, dest->name);
         return;
     }
-    if (dest->borrowed_from && strcmp(dest->borrowed_from, root) == 0 &&
-        dest->borrow_is_mut == is_mut) return;
-    if (dest->borrowed_from) {
-        VarSym *old = lookup_var(s, dest->borrowed_from);
-        if (old) {
-            if (dest->borrow_is_mut && old->mut_borrows > 0) old->mut_borrows--;
-            if (!dest->borrow_is_mut && old->shared_borrows > 0) old->shared_borrows--;
-        }
+
+    VarSym *old = dest->borrowed_from ? lookup_var(s, dest->borrowed_from) : NULL;
+    bool old_is_mut = dest->borrow_is_mut;
+    if (old == target && old_is_mut == is_mut) return;
+
+    /* Validate first: a rejected replacement must preserve the current loan. */
+    int target_shared = target->shared_borrows;
+    int target_mut = target->mut_borrows;
+    if (old == target) {
+        if (old_is_mut && target_mut > 0) target_mut--;
+        if (!old_is_mut && target_shared > 0) target_shared--;
     }
     if (is_mut) {
-        if (target->shared_borrows > 0 || target->mut_borrows > 0) {
+        if (target_shared > 0 || target_mut > 0) {
             worst_error(loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed; end the earlier borrow before creating a mutable borrow", root);
             return;
         }
-        target->mut_borrows++;
-    } else {
-        if (target->mut_borrows > 0) {
-            worst_error(loc, "cannot borrow '%s' as immutable because it is already mutably borrowed; end the mutable borrow first", root);
-            return;
-        }
-        target->shared_borrows++;
+    } else if (target_mut > 0) {
+        worst_error(loc, "cannot borrow '%s' as immutable because it is already mutably borrowed; end the mutable borrow first", root);
+        return;
     }
+
+    /* Commit only after the replacement is known to be valid. */
+    if (old) {
+        if (old_is_mut && old->mut_borrows > 0) old->mut_borrows--;
+        if (!old_is_mut && old->shared_borrows > 0) old->shared_borrows--;
+    }
+    if (is_mut) target->mut_borrows++;
+    else target->shared_borrows++;
+    free(dest->borrowed_from);
     dest->borrowed_from = xstrdup(root);
     dest->borrow_is_mut = is_mut;
 }
