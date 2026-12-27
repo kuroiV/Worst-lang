@@ -732,7 +732,9 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "fmt") == 0) {
         char *src = read_entire_file(input_path, NULL);
         if (!src) return 1;
-        char *fmted = format_source(input_path, src);
+        char *normalized_src = normalize_indentation_source(input_path, src);
+        if (g_error_count > 0) return 1;
+        char *fmted = format_source(input_path, normalized_src);
         if (write_fmt) {
             FILE *f = fopen(input_path, "w");
             if (!f) return 1;
