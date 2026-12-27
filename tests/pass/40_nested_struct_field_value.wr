@@ -1,0 +1,18 @@
+module main;
+
+struct Inner {
+    value: i64,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+fn main() -> i64 {
+    let outer = Outer { inner: Inner { value: 42 } };
+    let copied = outer.inner;
+    if copied.value == 42 {
+        return 0;
+    }
+    return 1;
+}
