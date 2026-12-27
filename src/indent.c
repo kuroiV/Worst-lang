@@ -125,6 +125,11 @@ char *normalize_indentation_source(const char *filename, const char *src) {
 
         if (brace_depth == 0) {
             while (depth && ind <= stack[depth - 1].header_indent) {
+                if (stack[depth - 1].body_indent == (size_t)-1) {
+                    SrcLoc loc = {filename, line_no, (int)stack[depth - 1].header_indent + 1};
+                    worst_error(loc, "expected an indented block body before block closes");
+                    goto invalid;
+                }
                 putsb(&out, "}\n");
                 depth--;
             }
