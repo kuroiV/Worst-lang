@@ -34,7 +34,8 @@ for path in sorted(glob.glob("tests/pass/*.wr")):
             continue
         results[backend] = (res.stdout, res.returncode)
         if res.returncode != 0:
-            fail(f"{os.path.basename(path)} [{backend}]", f"rc={res.returncode} stderr={res.stderr.strip()}")
+            fail(f"{os.path.basename(path)} [{backend}]",
+                 f"rc={res.returncode} stdout={res.stdout!r} stderr={res.stderr.strip()}")
         else:
             ok(f"{os.path.basename(path)} [{backend}]")
     if len(results) == 2 and results["x86_64"] != results["c"]:
