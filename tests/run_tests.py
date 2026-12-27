@@ -227,6 +227,12 @@ overflow_cases = [
     ("sort_null_input",
      "module main; import sort; fn main() -> i64 { sort_i64(0 as *mut i64, 2 as usize); return 0; }",
      "sort_i64 received a null input pointer"),
+    ("base64_length_overflow",
+     "module main; import base64; fn main() -> i64 { b64_encoded_len((0 as usize) - (1 as usize)); return 0; }",
+     "base64 encoded length input overflow"),
+    ("base64_null_buffer",
+     "module main; import base64; fn main() -> i64 { b64_encode(0 as *u8, 1 as usize, 0 as *mut u8); return 0; }",
+     "b64_encode received a null buffer pointer"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
