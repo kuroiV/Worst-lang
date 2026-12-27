@@ -1,0 +1,8 @@
+module main;
+
+fn main() -> i64 {
+    let mut value: i64 = 7;
+    let reference = &mut value;
+    let copy: i64 = value;
+    return copy;
+}
