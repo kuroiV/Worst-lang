@@ -531,6 +531,22 @@ for args, marker in [
         fail(f"indentation block-comment prefixes {args[0]}",
              f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
 
+# CRLF files must preserve line boundaries through indentation normalization.
+crlf_source = "module main;\r\nfn main() -> i64:\r\n    return 0\r\n"
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False, newline="") as tf:
+    tf.write(crlf_source)
+    crlf_path = tf.name
+try:
+    crlf_result = subprocess.run([WORST, "check", crlf_path],
+                                 capture_output=True, text=True, timeout=10)
+    if crlf_result.returncode == 0:
+        ok("indentation blocks accept CRLF source")
+    else:
+        fail("indentation blocks accept CRLF source",
+             f"rc={crlf_result.returncode} stderr={crlf_result.stderr!r}")
+finally:
+    os.unlink(crlf_path)
+
 
 invalid_doc = subprocess.run([WORST, "doc", "tests/fail/31_indentation_empty_block_dedent.wr"],
                              capture_output=True, text=True, timeout=10)
