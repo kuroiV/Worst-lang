@@ -1,0 +1,11 @@
+module main;
+
+fn main() -> i64 {
+    let byte_value: u8 = 200;
+    let wrapped_byte: u8 = byte_value + 100;
+    println_i64(wrapped_byte as i64);
+
+    let wide_value: i32 = 4294967297 as i32;
+    println_i64(wide_value as i64);
+    return 0;
+}
