@@ -1,8 +1,7 @@
 module main;
 
 fn touch(a: &mut i64, b: &mut i64) -> void {
-    a = 1;
-    b = 2;
+    return;
 }
 
 fn main() -> i64 {
