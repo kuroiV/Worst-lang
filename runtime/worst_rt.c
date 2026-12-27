@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "worst_rt.h"
 #include <math.h>
+#include <limits.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -104,26 +105,27 @@ double worst_exp_f64(double x) { return exp(x); }
 double worst_sqrt_f64(double x) { return sqrt(x); }
 
 /* Runtime CPUID capability detection (safe on all x86_64 & non-x86_64 hosts) */
-static int g_worst_caps_init = 0;
+static pthread_once_t g_worst_caps_once = PTHREAD_ONCE_INIT;
 static uint32_t g_worst_caps = 0;
 
-uint32_t worst_cpu_caps(void) {
-    if (!g_worst_caps_init) {
-        uint32_t caps = 0;
+static void worst_init_cpu_caps(void) {
+    uint32_t caps = 0;
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-        __builtin_cpu_init();
-        if (__builtin_cpu_supports("avx2")) caps |= 1U;
-        if (__builtin_cpu_supports("fma"))  caps |= 2U;
-        if (__builtin_cpu_supports("avx512f") &&
-            __builtin_cpu_supports("avx512dq") &&
-            __builtin_cpu_supports("avx512bw") &&
-            __builtin_cpu_supports("avx512vl")) {
-            caps |= 4U;
-        }
-#endif
-        g_worst_caps = caps;
-        g_worst_caps_init = 1;
+    __builtin_cpu_init();
+    if (__builtin_cpu_supports("avx2")) caps |= 1U;
+    if (__builtin_cpu_supports("fma"))  caps |= 2U;
+    if (__builtin_cpu_supports("avx512f") &&
+        __builtin_cpu_supports("avx512dq") &&
+        __builtin_cpu_supports("avx512bw") &&
+        __builtin_cpu_supports("avx512vl")) {
+        caps |= 4U;
     }
+#endif
+    g_worst_caps = caps;
+}
+
+uint32_t worst_cpu_caps(void) {
+    (void)pthread_once(&g_worst_caps_once, worst_init_cpu_caps);
     return g_worst_caps;
 }
 
@@ -138,6 +140,8 @@ int32_t worst_has_avx512(void) {
 /* Stage 1 File I/O primitives */
 static int worst_str_to_cstr(worst_str s, char *out, size_t cap) {
     if (!s.ptr || s.len >= cap) return 0;
+    /* Reject embedded NUL instead of silently truncating a path at C APIs. */
+    if (memchr(s.ptr, '\0', s.len) != NULL) return 0;
     memcpy(out, s.ptr, s.len);
     out[s.len] = '\0';
     return 1;
@@ -160,20 +164,28 @@ int64_t worst_fs_size(worst_str path) {
 int64_t worst_fs_write_bytes(worst_str path, const uint8_t *buf, size_t len) {
     char cpath[1024];
     if (!worst_str_to_cstr(path, cpath, sizeof(cpath))) return -1;
+    if (len > 0 && !buf) return -1;
+    if (len > (size_t)INT64_MAX) return -1;
     FILE *f = fopen(cpath, "wb");
     if (!f) return -1;
-    size_t written = (buf && len > 0) ? fwrite(buf, 1, len, f) : 0;
-    fclose(f);
-    return (written == len) ? (int64_t)written : -1;
+    size_t written = len > 0 ? fwrite(buf, 1, len, f) : 0;
+    int write_error = ferror(f);
+    int close_error = fclose(f);
+    if (write_error || close_error != 0 || written != len) return -1;
+    return (int64_t)written;
 }
 
 int64_t worst_fs_read_bytes(worst_str path, uint8_t *buf, size_t max_len) {
     char cpath[1024];
     if (!worst_str_to_cstr(path, cpath, sizeof(cpath))) return -1;
+    if (max_len > 0 && !buf) return -1;
+    if (max_len > (size_t)INT64_MAX) return -1;
     FILE *f = fopen(cpath, "rb");
     if (!f) return -1;
-    size_t n = (buf && max_len > 0) ? fread(buf, 1, max_len, f) : 0;
-    fclose(f);
+    size_t n = max_len > 0 ? fread(buf, 1, max_len, f) : 0;
+    int read_error = ferror(f);
+    int close_error = fclose(f);
+    if (read_error || close_error != 0) return -1;
     return (int64_t)n;
 }
 
@@ -332,6 +344,7 @@ void worst_par_matmul_f64(const double *a, const double *b, double *c, size_t n,
 
 /* Stage 1 POSIX TCP loopback networking primitives */
 int64_t worst_tcp_listen(int64_t port) {
+    if (port < 0 || port > 65535) return -1;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     int opt = 1;
@@ -349,12 +362,13 @@ int64_t worst_tcp_listen(int64_t port) {
 }
 
 int64_t worst_tcp_accept(int64_t listen_fd) {
-    if (listen_fd < 0) return -1;
+    if (listen_fd < 0 || listen_fd > INT_MAX) return -1;
     int cfd = accept((int)listen_fd, NULL, NULL);
     return cfd >= 0 ? (int64_t)cfd : -1;
 }
 
 int64_t worst_tcp_connect_loopback(int64_t port) {
+    if (port < 0 || port > 65535) return -1;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in addr;
@@ -370,18 +384,18 @@ int64_t worst_tcp_connect_loopback(int64_t port) {
 }
 
 int64_t worst_net_send(int64_t fd, const uint8_t *buf, size_t len) {
-    if (fd < 0 || !buf) return -1;
+    if (fd < 0 || fd > INT_MAX || (len > 0 && !buf) || len > (size_t)SSIZE_MAX) return -1;
     ssize_t n = send((int)fd, buf, len, 0);
     return (int64_t)n;
 }
 
 int64_t worst_net_recv(int64_t fd, uint8_t *buf, size_t max_len) {
-    if (fd < 0 || !buf) return -1;
+    if (fd < 0 || fd > INT_MAX || (max_len > 0 && !buf) || max_len > (size_t)SSIZE_MAX) return -1;
     ssize_t n = recv((int)fd, buf, max_len, 0);
     return (int64_t)n;
 }
 
 int64_t worst_net_close(int64_t fd) {
-    if (fd < 0) return -1;
+    if (fd < 0 || fd > INT_MAX) return -1;
     return close((int)fd) == 0 ? 0 : -1;
 }
