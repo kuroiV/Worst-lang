@@ -1,0 +1,29 @@
+module main;
+import nn;
+
+fn main() -> i64 {
+    let p: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let g: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let m: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let v: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    unsafe {
+        p[0] = 10.0;
+        g[0] = 2.0;
+        m[0] = 0.0;
+        v[0] = 0.0;
+    }
+    adam_step_scalar(p, g, m, v, 0.1, 0);
+    unsafe {
+        if p[0] != 10.0 || g[0] != 2.0 { return 1; }
+    }
+    adam_step_scalar(p, g, m, v, 0.1, 1);
+    unsafe {
+        if p[0] >= 10.0 { return 2; }
+        if g[0] != 0.0 { return 3; }
+    }
+    free_bytes(p as *mut u8);
+    free_bytes(g as *mut u8);
+    free_bytes(m as *mut u8);
+    free_bytes(v as *mut u8);
+    return 0;
+}
