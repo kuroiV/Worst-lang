@@ -27,14 +27,23 @@ pub fn parse_i64_bytes(ptr: *u8, len: usize, fallback: i64) -> i64 {
             i = 1;
         }
         if i >= (len as i64) { return fallback; }
-        let mut acc: i64 = 0;
+        let mut limit: u64 = 9223372036854775807 as u64;
+        if neg { limit = 9223372036854775808 as u64; }
+        let mut acc: u64 = 0 as u64;
         while i < (len as i64) {
             let c: u8 = ptr[i];
             if !is_digit(c) { return fallback; }
-            acc = acc * 10 + ((c - (48 as u8)) as i64);
+            let digit: u64 = (c - (48 as u8)) as u64;
+            if acc > ((limit - digit) / (10 as u64)) { return fallback; }
+            acc = acc * (10 as u64) + digit;
             i = i + 1;
         }
-        if neg { return -acc; }
-        return acc;
+        if neg {
+            if acc == (9223372036854775808 as u64) {
+                return -9223372036854775807 - 1;
+            }
+            return -(acc as i64);
+        }
+        return acc as i64;
     }
 }
