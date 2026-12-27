@@ -887,8 +887,11 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             return e->type;
         }
         case EXPR_CAST: {
-            check_expr(s, e->u.cast.expr, NULL);
+            Type *source = check_expr(s, e->u.cast.expr, NULL);
             e->type = resolve_ts(s, e->u.cast.target);
+            if (source && source->is_own && e->type && e->type->kind == TY_PTR) {
+                e->type->is_own = true;
+            }
             return e->type;
         }
         case EXPR_SIZEOF: {
@@ -1112,6 +1115,8 @@ bool sema_analyze(Program *prog) {
         size_t max_align = 1;
         for (size_t f = 0; f < sd->field_count; f++) {
             Type *ft = resolve_ts(&s, sd->fields[f].ts);
+            /* Pointer fields in an own struct are owned by that aggregate. */
+            if (sd->is_own && ft && ft->kind == TY_PTR) ft->is_own = true;
             if (ft == st) {
                 worst_error(sd->loc, "recursive struct '%s' cannot contain itself by value", sd->name);
                 ft = type_prim(TY_ERROR);
