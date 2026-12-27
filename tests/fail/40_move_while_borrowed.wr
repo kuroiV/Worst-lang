@@ -1,0 +1,8 @@
+module main;
+
+fn main() -> i64 {
+    let ptr = alloc_bytes(8 as usize);
+    let borrowed = &ptr;
+    let moved = ptr;
+    return 0;
+}
