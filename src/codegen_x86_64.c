@@ -406,6 +406,31 @@ static void emit_memcpy_to_rbp(CG64 *c, int dst_off, size_t sz) {
     }
 }
 
+/* Copy an aggregate from the source address in rax to the destination in rcx.
+ * Keep rax intact so an aggregate assignment expression retains its value. */
+static void emit_memcpy_to_rcx(CG64 *c, size_t sz) {
+    fprintf(c->out, "    mov r11, rax\n");
+    size_t i = 0;
+    for (; i + 8 <= sz; i += 8) {
+        fprintf(c->out, "    mov rdx, QWORD PTR [r11 + %zu]\n", i);
+        fprintf(c->out, "    mov QWORD PTR [rcx + %zu], rdx\n", i);
+    }
+    if (i + 4 <= sz) {
+        fprintf(c->out, "    mov edx, DWORD PTR [r11 + %zu]\n", i);
+        fprintf(c->out, "    mov DWORD PTR [rcx + %zu], edx\n", i);
+        i += 4;
+    }
+    if (i + 2 <= sz) {
+        fprintf(c->out, "    mov dx, WORD PTR [r11 + %zu]\n", i);
+        fprintf(c->out, "    mov WORD PTR [rcx + %zu], dx\n", i);
+        i += 2;
+    }
+    if (i < sz) {
+        fprintf(c->out, "    mov dl, BYTE PTR [r11 + %zu]\n", i);
+        fprintf(c->out, "    mov BYTE PTR [rcx + %zu], dl\n", i);
+    }
+}
+
 static const char *arg_regs[6] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
 
 static bool type_is_unsigned_int(const Type *t) {
@@ -806,7 +831,9 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
             if (e->u.assign.op == TOK_EQ) {
                 emit_expr(c, e->u.assign.rhs);
                 emit_pop(c, "rcx");
-                if (e->type && (e->type->kind == TY_STR || e->type->kind == TY_SLICE)) {
+                if (e->type && (e->type->kind == TY_STRUCT || e->type->kind == TY_ARRAY || e->type->kind == TY_ENUM)) {
+                    emit_memcpy_to_rcx(c, e->type->size);
+                } else if (e->type && (e->type->kind == TY_STR || e->type->kind == TY_SLICE)) {
                     fprintf(c->out, "    mov QWORD PTR [rcx], rax\n");
                     fprintf(c->out, "    mov QWORD PTR [rcx + 8], rdx\n");
                 } else {
