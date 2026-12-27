@@ -289,6 +289,9 @@ overflow_cases = [
     ("csv_length_exceeds_i64",
      "module main; import csv; fn main() -> i64 { let mut b = csv_buf_new(); b.len = 9223372036854775807 as usize; b.cap = b.len; b.push_byte(1 as u8); return 0; }",
      "CsvBuf length exceeds supported i64 index range"),
+    ("vec_initial_capacity_overflow",
+     "module main; import vec; fn main() -> i64 { let v = vec_i64_new(2305843009213693952 as usize); return 0; }",
+     "VecI64 allocation exceeds supported i64 index range"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
