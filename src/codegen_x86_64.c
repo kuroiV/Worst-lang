@@ -1010,6 +1010,7 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
             } else if (!type_is_float(e->type) && type_is_float(e->u.cast.expr->type)) {
                 fprintf(c->out, "    cvttsd2si rax, xmm0\n");
             }
+            if (type_is_int(e->type) || (e->type && e->type->kind == TY_BOOL)) normalize_integer_result(c, e->type);
             break;
         case EXPR_SIZEOF:
             fprintf(c->out, "    mov rax, %zu\n",
@@ -1044,7 +1045,7 @@ static void normalize_integer_result(CG64 *c, const Type *t) {
 
 static void emit_expr(CG64 *c, Expr *e) {
     emit_expr_raw(c, e);
-    if (e && type_is_int(e->type)) normalize_integer_result(c, e->type);
+    if (e && (type_is_int(e->type) || e->type->kind == TY_BOOL)) normalize_integer_result(c, e->type);
 }
 
 static void emit_epilogue(CG64 *c) {
@@ -2005,6 +2006,7 @@ static void emit_stmt(CG64 *c, Stmt *st) {
             LocalSlot *ls = &c->locals[c->local_count - 1];
             if (st->u.let.init) {
                 emit_expr(c, st->u.let.init);
+                if (type_is_int(t) || (t && t->kind == TY_BOOL)) normalize_integer_result(c, t);
                 if (ls->reg_idx >= 0) {
                     fprintf(c->out, "    mov %s, rax\n", callee_regs[ls->reg_idx]);
                 } else if (ls->xmm_idx >= 0) {
