@@ -70,7 +70,7 @@ static char *mask_block_comments(const char *src, int *unterminated,
                 col += 2;
                 continue;
             }
-            clean[i] = ' ';
+            clean[i] = '\1';
             col++;
             continue;
         }
