@@ -59,3 +59,8 @@ Before a 1.0 safety claim, WORST still needs:
 - comprehensive ownership tracking across all pointer and aggregate operations;
 - systematic sanitizer and long-running fuzz campaigns;
 - independent review of unsafe intrinsics and runtime boundaries.
+
+
+## 8. Transactional borrow-state replacement
+
+Replacing a reference held by a local binding validates the new loan before releasing the previous loan. If the replacement conflicts with another active borrow, the destination retains its previous loan and the original owner remains protected. Regression coverage is in tests/fail/39_borrow_assignment_transaction.wr.
