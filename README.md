@@ -1,260 +1,281 @@
-<!-- WORST project banner -->
+<!-- WORST: systems language / compiler project -->
 <p align="center">
-  <img src="assets/worst-banner.svg" alt="WORST — A systems programming language" width="100%">
+  <img src="assets/worst-banner.svg" alt="WORST programming language" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.2.3--experimental-8ac926">
-  <img alt="Language" src="https://img.shields.io/badge/language-C11-00599C?logo=c">
-  <img alt="License" src="https://img.shields.io/badge/status-experimental-orange">
+  <a href="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml"><img src="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/version-0.2.3--experimental-8ac926" alt="Version 0.2.3 experimental">
+  <img src="https://img.shields.io/badge/implementation-C11-00599C?logo=c" alt="Implemented in C11">
 </p>
 
 <h1 align="center">WORST</h1>
-
 <p align="center">
-  <strong>A compiled systems programming language focused on control, safety, and predictable execution.</strong>
+  <strong>Write close to the machine. Make the dangerous parts visible.</strong>
   <br>
-  Native x86-64 · C11 backend · Explicit unsafe boundaries · Ownership and borrowing checks
-</p>
-
-<p align="center">
-  <a href="#-about">About</a> ·
-  <a href="#-features">Features</a> ·
-  <a href="#-getting-started">Getting started</a> ·
-  <a href="#-command-line">CLI</a> ·
-  <a href="#-documentation">Documentation</a>
+  A systems-language compiler built from C11, with its own frontend, semantic checks, runtime, and code-generation paths.
 </p>
 
 ---
 
-## 🧭 About
+## The idea
 
-WORST is a statically typed, compiled systems programming language implemented in **C11**. It aims to combine low-level control with practical safety mechanisms: hybrid ownership/borrowing checks, bounds-checked slices, explicit `unsafe` boundaries, and deterministic cleanup through `defer`.
+WORST is an independently implemented, statically typed compiled language for systems-level programming. Its design is deliberately explicit: integer widths are part of the type, raw-pointer operations cross an `unsafe` boundary, non-Copy values can move, and scope cleanup can be expressed with `defer`.
 
-The compiler currently provides two native compilation paths:
+It is not a C transpiler wrapper or a syntax theme over another language. The repository contains the compiler frontend, semantic analysis, ownership/borrow tracking, intermediate representation, code generators, runtime support, standard library, command-line tools, and tests.
 
-- **x86-64 backend** — emits native assembly for the System V ABI.
-- **C11 backend** — emits C that can be compiled by a system C compiler.
+**Current release line:** `0.2.3` — an actively evolving Stage 0 / Stage 1 compiler. The safety model and non-x86 targets have documented limits; this project does not claim Rust-level memory safety or production 1.0 stability.
 
-WORST is under active development. Some features and syntax modes are experimental; consult the documentation and limitations before relying on them in production.
+## What makes WORST, WORST
 
-## ✨ Features
+### Explicit machine-level types
 
-| Area | Current capabilities |
-| --- | --- |
-| Language | Static typing, functions, control flow, modules |
-| Memory safety | Ownership/borrowing checks, bounds-checked slices |
-| Resource cleanup | Deterministic `defer` cleanup |
-| Unsafe code | Explicit `unsafe` boundaries and lint auditing |
-| Native compilation | x86-64 System V assembly and C11 output |
-| Additional targets | WASM and ARM64 code-generation tooling |
-| Developer tools | Formatter, linter, API documentation, IR output |
-| Editor support | Experimental Language Server Protocol (LSP) |
-| Validation | Conformance, safety, fuzz, and benchmark tooling |
+The language has fixed-width integers (`i8` through `i64`, `u8` through `u64`), `usize`, `f32`, `f64`, pointers, arrays, slices, structs, and tagged enums. Signed and unsigned comparisons and operations are treated distinctly by the compiler.
 
-> **Status note:** Feature availability can vary by target and compiler path. The target command and language specification are the source of truth for current support.
+### Ownership without pretending the checker is finished
 
-## 🚀 Getting started
+Ordinary Copy structs and move-oriented `own struct` values are distinguished. The checker tracks supported moves, shared borrows, exclusive mutable borrows, and known reference escapes. Its analysis is currently lexical and conservative—not full NLL, field-sensitive alias analysis, or a proof against unsafe code.
+
+### Unsafe is a boundary, not a magic shield
+
+Raw-pointer dereference and raw-pointer indexing require `unsafe`. That marks code which needs a manual audit for validity, alignment, bounds, lifetime, initialization, and aliasing. Ordinary type checking still applies.
+
+### Cleanup has defined scope behavior
+
+`defer` schedules cleanup in last-in-first-out order when its scope exits, including a return from that scope.
+
+### More than one route to native code
+
+The compiler has an x86-64 System V assembly backend and a C11 lowering backend. The C backend can use GCC or Clang as the downstream compiler. ARM64 and WASM code-generation work is present but remains experimental and target-dependent.
+
+---
+
+## A real program
+
+This example follows the syntax used by the repository's conformance tests:
+
+```worst
+module main;
+
+fn fib(n: i64) -> i64 {
+    if n <= 1 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() -> i64 {
+    let mut sum: i64 = 0;
+    for i in 1..11 {
+        sum += i;
+    }
+
+    let f: i64 = fib(10);
+    let x: f64 = 2.5 * 4.0;
+
+    if sum == 55 && f == 55 && x > 9.9 {
+        println_i64(sum + f);
+        return 0;
+    }
+    return 1;
+}
+```
+
+Save it as `main.wr`, then:
+
+```sh
+worst check main.wr
+worst run main.wr
+worst build main.wr -o main
+./main
+```
+
+## Build the compiler
 
 ### Requirements
 
-- A C11-compatible compiler (GCC is the Makefile default; Clang can also be used).
-- GNU Make.
-- Python 3 for the test, benchmark, and developer scripts.
-- A supported native toolchain for the backend you intend to use.
+- GCC or Clang with C11 support
+- GNU Make
+- Python 3 for the repository's test and developer scripts
+- Backend-specific native tools for assembling and linking generated programs
 
-### Build from source
+### From source
 
 ```sh
 git clone https://github.com/kuroiV/Worst-lang.git
 cd Worst-lang
-
 make
-./worst doctor
 ```
 
-Run the test suite:
+Check the local environment and run the suite:
 
 ```sh
+./worst doctor
 make test
 ```
 
-Run the compiler's own test command:
+The Makefile uses GCC by default. Select another C compiler for the compiler build with:
 
 ```sh
-./worst test
+make clean
+make CC=clang
 ```
 
-### Your first program
+## Compiler workflow
 
-Create `hello.wr`:
+At a high level, a source file moves through these stages:
 
-```worst
-fn main() -> i64 {
-    println("Hello from WORST!");
-    return 0;
-}
+```text
+.wr source
+   │
+   ▼
+source normalization
+   │
+   ▼
+lexer ──► parser ──► semantic analysis
+                         │
+              type / ownership / borrow checks
+                         │
+                         ▼
+                    IR and lowering
+                         │
+                ┌────────┴────────┐
+                ▼                 ▼
+          x86-64 assembly      C11 output
+                │                 │
+           native linker     GCC / Clang
+                └────────┬────────┘
+                         ▼
+                  native executable
 ```
 
-Check and run it:
+This is a conceptual view of the compilation paths, not a promise that every target shares identical runtime behavior.
 
-```sh
-./worst check hello.wr
-./worst run hello.wr
-```
+## CLI reference
 
-Build a standalone executable:
-
-```sh
-./worst build hello.wr -o hello
-./hello
-```
-
-If a particular example differs from the current grammar, the language specification takes precedence.
-
-## 🛠️ Command-line interface
-
-| Command | Purpose |
+| Command | What it does |
 | --- | --- |
-| `worst new <name>` | Scaffold a project with `worst.toml` and `src/main.wr` |
-| `worst build <file.wr> [-o out]` | Compile a source file to a native executable |
-| `worst run <file.wr>` | Compile and execute a source file |
-| `worst check <file.wr>` | Run frontend, type, and borrow/lifetime checks |
-| `worst fmt <file.wr> [--write]` | Format source; optionally write changes |
-| `worst lint <file.wr>` | Run static lint and unsafe/module audits |
-| `worst doc <file.wr>` | Generate Markdown API documentation |
-| `worst test` | Run the compiler test suite |
-| `worst bench` | Run comparative compiler benchmarks |
-| `worst target` | Show target support information |
-| `worst doctor` | Inspect the local toolchain |
+| `worst new <name>` | Creates a project scaffold |
+| `worst build <file.wr> [-o output]` | Builds a native executable |
+| `worst run <file.wr>` | Compiles and runs a program |
+| `worst check <file.wr>` | Runs frontend and semantic checks |
+| `worst fmt <file.wr> [--write]` | Formats source; writes changes with `--write` |
+| `worst lint <file.wr>` | Runs static lint and safety-oriented audits |
+| `worst doc <file.wr>` | Generates Markdown API documentation |
+| `worst test` | Runs the compiler test suite |
+| `worst bench` | Runs the benchmark harness |
+| `worst target` | Prints target support information |
+| `worst doctor` | Checks the host toolchain |
 
-### Select a backend
-
-```sh
-./worst run hello.wr --backend=x86_64
-./worst run hello.wr --backend=c
-./worst build hello.wr -o hello --backend=c --release
-```
-
-The C backend uses the system C compiler to build generated output. Set `WORST_CC` to select a compiler executable:
+Backend and build-mode examples:
 
 ```sh
-WORST_CC=clang ./worst run hello.wr --backend=c
+worst run main.wr --backend=x86_64
+worst run main.wr --backend=c
+worst build main.wr -o main --backend=c --release
 ```
 
-Generated C/native programs can be built with AddressSanitizer and UndefinedBehaviorSanitizer where supported:
+For C lowering, choose the downstream compiler and optionally enable sanitizers:
 
 ```sh
-WORST_CC=clang WORST_SANITIZE=1 ./worst run hello.wr --backend=c
+WORST_CC=clang worst run main.wr --backend=c
+WORST_CC=clang WORST_SANITIZE=1 worst run main.wr --backend=c
 ```
 
-## 🧱 Indentation blocks (experimental)
+`WORST_CC` is a single compiler executable name/path, not a shell command with extra arguments.
 
-WORST also accepts indentation-delimited blocks as a compatibility syntax. The compiler normalizes this syntax into the established brace-based grammar before lexing and parsing. Existing brace-based projects remain valid.
+## Language snapshot
+
+| Construct | Current status |
+| --- | --- |
+| Fixed-width integer and floating-point types | Implemented |
+| Arrays, slices, pointers, structs, tagged enums | Implemented |
+| Functions, methods, modules, imports, extern C | Implemented |
+| `if`, `while`, range-based `for`, `match` | Implemented |
+| `defer` with LIFO scope cleanup | Implemented |
+| Move tracking and basic shared/mutable borrow checks | Limited |
+| Reference/slice escape checks | Limited |
+| Raw pointers behind `unsafe` | Limited; programmer-audited |
+| Generic syntax and monomorphization | Experimental |
+| Indentation-delimited blocks | Experimental |
+| ARM64 and WASM targets | Experimental / target-dependent |
+| Full NLL, traits, async runtime, production self-hosting | Not implemented |
+
+The status labels matter. Read the [language specification](docs/SPEC.md) and [memory model](docs/MEMORY_MODEL.md) before depending on edge-case semantics.
+
+## Indentation syntax: compatibility mode
+
+Brace syntax remains the canonical form. An experimental normalization pass also accepts indentation-delimited blocks:
 
 ```worst
-fn add(a: i64, b: i64) -> i64:
-    return a + b
-
-fn main() -> i64:
-    let answer = add(20, 22)
-
-    if answer == 42:
+fn classify(value: i64) -> i64:
+    if value < 0:
+        return -1
+    else if value == 0:
         return 0
     else:
         return 1
 ```
 
-Supported block headers currently include:
+The current pass recognizes function, conditional, loop, and `unsafe` block headers. It supports nested blocks and line/block comments, rejects tabs and empty blocks, and normalizes input into the existing brace grammar. `worst fmt` emits brace syntax. Keep complex multiline expressions and mixed indentation/brace layouts in brace form.
 
-- `fn name(...):` and `pub fn name(...):`
-- `if condition:`, `else if condition:`, and `else:`
-- `while condition:`
-- `for name in range:`
-- `unsafe:`
+## Test, fuzz, inspect
 
-Rules and limitations:
-
-- Use spaces for indentation; tabs are rejected.
-- Sibling statements must align, and nested blocks must be indented further.
-- Empty indentation blocks are rejected.
-- Blank lines, `//` comments, and nested `/* ... */` comments are supported.
-- Complex multiline expressions and mixed indentation/brace layouts should use brace syntax.
-
-The syntax is accepted by the compiler frontend and supported tooling, including `fmt`, `lint`, `doc`, and `ir`. The formatter emits canonical brace-based code rather than preserving indentation style. This is a source-normalization feature, not a separate parser mode.
-
-## 🧪 Development and quality checks
-
-Useful Make targets:
+The repository includes compiler conformance and negative tests, safety regressions, backend checks, and developer tooling. Run the commands locally rather than relying on a README badge as evidence for a particular commit:
 
 ```sh
 make test
 make check
 make fuzz FUZZ_SECONDS=60
 make bench
-make clean
 ```
 
-- `make test` runs the compiler test runner.
-- `make check` syntax-checks the Python developer tooling.
-- `make fuzz FUZZ_SECONDS=60` runs the mutation/stress fuzzer for the requested duration.
-- `make bench` runs the benchmark suite.
-- `make clean` removes local build outputs.
+- `make test` — runs `tests/run_tests.py`.
+- `make check` — syntax-checks Python tooling.
+- `make fuzz FUZZ_SECONDS=N` — runs the mutation/stress fuzzer for N seconds.
+- `make bench` — runs the benchmark harness.
 
-A longer ASan/UBSan fuzz campaign is available through GitHub Actions under **WORST 24-hour fuzz campaign**. The workflow runs sequential segments and preserves crash-corpus artifacts when available.
+The repository also contains a GitHub Actions workflow for an extended ASan/UBSan fuzz campaign. See the Actions tab for the latest run and its artifacts.
 
-## 🧩 Editor support
+## Editor tooling
 
-WORST includes an experimental Language Server Protocol implementation. Current documented editor capabilities include cross-open-document definition lookup, references, and rename.
+The project includes an experimental LSP server in `tools/worst_lsp.py`. Its documented cross-open-document features include definition lookup, references, and rename. Treat it as evolving developer tooling rather than a stable editor protocol distribution.
 
-See the developer changelog for the exact implementation status and known limitations before configuring an editor integration.
-
-## 📚 Documentation
-
-| Document | Description |
-| --- | --- |
-| [Language Specification](docs/SPEC.md) | Language syntax and semantics |
-| [Memory Model & Adversarial Audit](docs/MEMORY_MODEL.md) | Memory model, safety rules, and audit notes |
-| [Bootstrap & Self-Hosting](docs/BOOTSTRAP.md) | Bootstrap and self-hosting work |
-| [Benchmark Report](docs/BENCHMARK_REPORT.md) | Benchmark methodology and results |
-| [Developer Changelog](CHANGELOG_0.2.0_DEV.md) | Development changes and stated limitations |
-
-## 📁 Repository layout
+## Repository map
 
 ```text
-.
-├── assets/       Project artwork
-├── benchmarks/   Benchmark runner and workloads
-├── docs/         Language and engineering documentation
-├── runtime/      Runtime support
-├── src/          Compiler implementation (C11)
-├── std/          Standard library
-├── tests/        Conformance, safety, and fuzz tests
-├── tools/        Developer tools, including the LSP
-└── Makefile      Build and development targets
+src/          C11 compiler: frontend, semantics, IR, code generation
+runtime/      Runtime and platform support
+std/          WORST standard library
+tests/        Positive, negative, safety, and regression tests
+tools/        LSP and developer utilities
+benchmarks/   Benchmark programs and runner
+docs/         Specification, memory model, bootstrap notes, reports
+assets/       Project banner and artwork
 ```
 
-## 🤝 Contributing
+## Engineering notes
 
-Contributions are welcome. For changes to the language or compiler:
+The most important design documents are deliberately candid about incomplete guarantees:
 
-1. Read the language specification and relevant implementation code.
-2. Add or update regression tests for behavior changes.
-3. Run `make` and `make test` before submitting.
-4. Update documentation when syntax, CLI behavior, or feature support changes.
-5. Clearly document target-specific behavior and experimental limitations.
+- [Language specification](docs/SPEC.md) — syntax, types, evaluation order, integer semantics, intrinsics, and target status.
+- [Memory model and adversarial audit](docs/MEMORY_MODEL.md) — exactly what ownership and borrow analysis does and does not cover.
+- [Bootstrap and self-hosting](docs/BOOTSTRAP.md) — Stage 0 implementation and the planned Stage 1/Stage 2 path.
+- [Benchmark report](docs/BENCHMARK_REPORT.md) — methodology and recorded measurements.
+- [Development changelog](CHANGELOG_0.2.0_DEV.md) — implementation notes and explicit non-goals.
 
-Please include a concise description of the change and the test commands/results in your pull request.
+## Contributing
 
-## 📜 License
+WORST is moving quickly. A useful compiler contribution should include a small reproducer, a regression test (including a negative test when relevant), and documentation for any changed language behavior. Run at least `make` and `make test` before opening a pull request; include the actual commands and outcomes in the report.
 
-Check the repository's license file for the terms that apply to this project.
+For bugs involving memory or code generation, include the target architecture, backend, compiler toolchain, and whether the issue reproduces with sanitizers.
 
 ---
 
 <p align="center">
-  <strong>WORST</strong> · Built for systems-level experimentation.
+  <strong>WORST — a systems language being built in the open.</strong>
   <br>
-  <sub>Follow development and report issues on <a href="https://github.com/kuroiV/Worst-lang">GitHub</a>.</sub>
+  <a href="https://github.com/kuroiV/Worst-lang">Source</a> ·
+  <a href="https://github.com/kuroiV/Worst-lang/issues">Issues</a> ·
+  <a href="https://github.com/kuroiV/Worst-lang/actions">CI runs</a>
 </p>
