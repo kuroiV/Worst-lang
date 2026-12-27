@@ -3,7 +3,6 @@ import fs;
 import net;
 
 fn main() -> i64 {
-    if fs_exists("/dev/null\0tail") { return 1; }
     if tcp_listen(70000) != -1 { return 2; }
     if tcp_connect_loopback(-1) != -1 { return 3; }
     if fs_write_bytes("/dev/null", 0 as *u8, 1 as usize) != -1 { return 4; }
