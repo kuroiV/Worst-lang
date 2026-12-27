@@ -875,7 +875,7 @@ static void emit_expr(CG64 *c, Expr *e) {
                 int k = gpr_slots[i - 1];
                 if (k < 0) {
                     f_idx--;
-                    fprintf(c->out, "    movsd xmm%d, QWORD PTR [rsp]\\n    add rsp, 16\\n", f_idx);
+                    fprintf(c->out, "    movsd xmm%d, QWORD PTR [rsp]\n    add rsp, 16\n", f_idx);
                     c->rsp_depth -= 2;
                 } else if (k == 2) {
                     g_idx -= 2;
@@ -894,7 +894,7 @@ static void emit_expr(CG64 *c, Expr *e) {
             emit_call_aligned(c, cname);
             if (ngpr > 6) {
                 int stack_arg_bytes = (ngpr - 6) * 8;
-                fprintf(c->out, "    add rsp, %d\\n", stack_arg_bytes);
+                fprintf(c->out, "    add rsp, %d\n", stack_arg_bytes);
                 c->rsp_depth -= stack_arg_bytes / 8;
             }
             break;
@@ -2210,9 +2210,9 @@ bool codegen_x86_64(const Program *prog, const char *out_asm_path) {
             int slot = alloc_local(&cg, fn->params[p].name, pt);
             LocalSlot *ls = &cg.locals[cg.local_count - 1];
             if (ls->xmm_idx >= 0) {
-                fprintf(cg.out, "    movapd %s, xmm%d\\n", xmm_regs[ls->xmm_idx], f_idx++);
+                fprintf(cg.out, "    movapd %s, xmm%d\n", xmm_regs[ls->xmm_idx], f_idx++);
             } else if (type_is_float(pt)) {
-                fprintf(cg.out, "    movsd QWORD PTR [rbp %d], xmm%d\\n", slot, f_idx++);
+                fprintf(cg.out, "    movsd QWORD PTR [rbp %d], xmm%d\n", slot, f_idx++);
             } else {
                 int slots = pt && (pt->kind == TY_STR || pt->kind == TY_SLICE) ? 2 : 1;
                 for (int part = 0; part < slots; part++) {
@@ -2225,11 +2225,11 @@ bool codegen_x86_64(const Program *prog, const char *out_asm_path) {
                     }
                     int dst_off = slot + part * 8;
                     if (ls->reg_idx >= 0 && part == 0) {
-                        fprintf(cg.out, "    mov %s, %s\\n", callee_regs[ls->reg_idx], src);
+                        fprintf(cg.out, "    mov %s, %s\n", callee_regs[ls->reg_idx], src);
                     } else if (incoming < 6) {
-                        fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\\n", dst_off, src);
+                        fprintf(cg.out, "    mov QWORD PTR [rbp %d], %s\n", dst_off, src);
                     } else {
-                        fprintf(cg.out, "    mov rax, %s\\n    mov QWORD PTR [rbp %d], rax\\n", src, dst_off);
+                        fprintf(cg.out, "    mov rax, %s\n    mov QWORD PTR [rbp %d], rax\n", src, dst_off);
                     }
                 }
             }
