@@ -45,26 +45,28 @@ for path in sorted(glob.glob("tests/pass/*.wr")):
 # A non-zero program result is a valid program outcome, not a test-harness
 # failure. Compare it explicitly so backend parity covers process exit status.
 print("\n=== 1b. Differential Program Exit Status ===")
-exit_source = "module main; fn main() -> i64 { return 7; }"
-with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
-    tf.write(exit_source)
-    exit_path = tf.name
-try:
-    exit_backends = ["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]
-    exit_results = {}
-    for backend in exit_backends:
-        res = subprocess.run([WORST, "run", exit_path, f"--backend={backend}"],
-                             capture_output=True, text=True, errors="replace", timeout=15)
-        exit_results[backend] = (res.stdout, res.returncode)
-        if res.returncode != 7:
-            fail(f"program_exit_status [{backend}]", f"expected rc=7, got rc={res.returncode}; stderr={res.stderr.strip()}")
-        else:
-            ok(f"program_exit_status [{backend}] -> 7")
-    if len(exit_results) == 2 and exit_results["x86_64"] != exit_results["c"]:
-        fail("program_exit_status [differential]",
-             f"x86_64={exit_results['x86_64']!r} vs c={exit_results['c']!r}")
-finally:
-    os.unlink(exit_path)
+exit_backends = ["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]
+for exit_value, expected_status in [(7, 7), (42, 42), (-1, 255)]:
+    exit_source = f"module main; fn main() -> i64 {{ return {exit_value}; }}"
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(exit_source)
+        exit_path = tf.name
+    try:
+        exit_results = {}
+        for backend in exit_backends:
+            res = subprocess.run([WORST, "run", exit_path, f"--backend={backend}"],
+                                 capture_output=True, text=True, errors="replace", timeout=15)
+            exit_results[backend] = (res.stdout, res.returncode)
+            if res.returncode != expected_status:
+                fail(f"program_exit_status {exit_value} [{backend}]",
+                     f"expected process rc={expected_status}, got rc={res.returncode}; stderr={res.stderr.strip()}")
+            else:
+                ok(f"program_exit_status {exit_value} [{backend}] -> {expected_status}")
+        if len(exit_results) == 2 and exit_results["x86_64"] != exit_results["c"]:
+            fail(f"program_exit_status {exit_value} [differential]",
+                 f"x86_64={exit_results['x86_64']!r} vs c={exit_results['c']!r}")
+    finally:
+        os.unlink(exit_path)
 
 print("\n=== 2. Negative Safety Tests (Ownership, Borrow Checker, Lifetimes, Unsafe) ===")
 for path in sorted(glob.glob("tests/fail/*.wr")):
