@@ -7,6 +7,12 @@ static void emit_wasm_indent(FILE *f, int ind) {
     for (int i = 0; i < ind; i++) fputs("  ", f);
 }
 
+static bool wasm_type_is_unsigned(const Type *t) {
+    if (!t) return false;
+    return t->kind == TY_U8 || t->kind == TY_U16 || t->kind == TY_U32 ||
+           t->kind == TY_U64 || t->kind == TY_USIZE;
+}
+
 static void emit_wasm_expr(FILE *f, const Expr *e) {
     if (!e) {
         fputs("(i64.const 0)", f);
@@ -35,31 +41,52 @@ static void emit_wasm_expr(FILE *f, const Expr *e) {
             }
             break;
         case EXPR_BINARY: {
+            TokenKind tok = e->u.binary.op;
+            bool uns = wasm_type_is_unsigned(e->u.binary.lhs ? e->u.binary.lhs->type : NULL);
+            if (tok == TOK_ANDAND || tok == TOK_OROR) {
+                fputs("(if (result i64) ", f);
+                fprintf(f, "(i64.%s ", tok == TOK_ANDAND ? "eqz" : "ne");
+                emit_wasm_expr(f, e->u.binary.lhs);
+                if (tok == TOK_OROR) fputs(" (i64.const 0)", f);
+                fputs(") ", f);
+                if (tok == TOK_ANDAND) {
+                    fputs("(then (i64.const 0)) (else (i64.extend_i32_u (i64.ne ", f);
+                } else {
+                    fputs("(then (i64.const 1)) (else (i64.extend_i32_u (i64.ne ", f);
+                }
+                emit_wasm_expr(f, e->u.binary.rhs);
+                fputs(" (i64.const 0))))", f);
+                fputc(')', f);
+                break;
+            }
             const char *op = NULL;
-            switch (e->u.binary.op) {
+            bool comparison = false;
+            switch (tok) {
                 case TOK_PLUS: op = "i64.add"; break;
                 case TOK_MINUS: op = "i64.sub"; break;
                 case TOK_STAR: op = "i64.mul"; break;
-                case TOK_SLASH: op = "i64.div_s"; break;
-                case TOK_PERCENT: op = "i64.rem_s"; break;
+                case TOK_SLASH: op = uns ? "i64.div_u" : "i64.div_s"; break;
+                case TOK_PERCENT: op = uns ? "i64.rem_u" : "i64.rem_s"; break;
                 case TOK_AMP: op = "i64.and"; break;
                 case TOK_PIPE: op = "i64.or"; break;
                 case TOK_CARET: op = "i64.xor"; break;
                 case TOK_SHL: op = "i64.shl"; break;
-                case TOK_SHR: op = "i64.shr_s"; break;
-                case TOK_EQEQ: op = "i64.eq"; break;
-                case TOK_NEQ: op = "i64.ne"; break;
-                case TOK_LT: op = "i64.lt_s"; break;
-                case TOK_LE: op = "i64.le_s"; break;
-                case TOK_GT: op = "i64.gt_s"; break;
-                case TOK_GE: op = "i64.ge_s"; break;
+                case TOK_SHR: op = uns ? "i64.shr_u" : "i64.shr_s"; break;
+                case TOK_EQEQ: op = "i64.eq"; comparison = true; break;
+                case TOK_NEQ: op = "i64.ne"; comparison = true; break;
+                case TOK_LT: op = uns ? "i64.lt_u" : "i64.lt_s"; comparison = true; break;
+                case TOK_LE: op = uns ? "i64.le_u" : "i64.le_s"; comparison = true; break;
+                case TOK_GT: op = uns ? "i64.gt_u" : "i64.gt_s"; comparison = true; break;
+                case TOK_GE: op = uns ? "i64.ge_u" : "i64.ge_s"; comparison = true; break;
                 default: op = "i64.add"; break;
             }
+            if (comparison) fputs("(i64.extend_i32_u ", f);
             fprintf(f, "(%s ", op);
             emit_wasm_expr(f, e->u.binary.lhs);
             fputc(' ', f);
             emit_wasm_expr(f, e->u.binary.rhs);
             fputc(')', f);
+            if (comparison) fputc(')', f);
             break;
         }
         case EXPR_CALL: {
