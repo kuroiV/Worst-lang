@@ -538,9 +538,10 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
         case EXPR_UNARY: {
             if (e->u.unary.op == TOK_AMP || e->u.unary.op == TOK_KW_MUT) {
                 bool is_mut = (e->u.unary.op == TOK_KW_MUT);
+                bool was_checking_place = s->checking_place;
                 s->checking_place = true;
                 Type *rt = check_expr(s, e->u.unary.rhs, NULL);
-                s->checking_place = false;
+                s->checking_place = was_checking_place;
                 if (!e->u.unary.rhs->is_lvalue) {
                     worst_error(e->loc, "cannot take reference of rvalue");
                 }
@@ -621,9 +622,10 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             return e->type;
         }
         case EXPR_ASSIGN: {
+            bool was_checking_place = s->checking_place;
             s->checking_place = true;
             Type *lt = check_expr(s, e->u.assign.lhs, NULL);
-            s->checking_place = false;
+            s->checking_place = was_checking_place;
             if (!e->u.assign.lhs->is_lvalue || !e->u.assign.lhs->is_mut_lvalue) {
                 worst_error(e->loc, "cannot assign to immutable expression; declare the binding with let mut if mutation is intended");
             }
@@ -744,9 +746,10 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             return e->type;
         }
         case EXPR_METHOD_CALL: {
+            bool was_checking_place = s->checking_place;
             s->checking_place = true;
             Type *rt = check_expr(s, e->u.mcall.recv, NULL);
-            s->checking_place = false;
+            s->checking_place = was_checking_place;
             Type *base = (rt->kind == TY_REF || rt->kind == TY_PTR) ? rt->elem : rt;
             if (base->kind != TY_STRUCT || !base->name) {
                 worst_error(e->loc, "method call on non-struct type '%s'", type_to_str(rt));
