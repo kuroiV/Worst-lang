@@ -13,18 +13,28 @@
 <p align="center">
   <strong>Write close to the machine. Make the dangerous parts visible.</strong>
   <br>
-  A systems-language compiler built from C11, with its own frontend, semantic checks, runtime, and code-generation paths.
+  An independently implemented systems-language compiler: explicit-width values, move-aware semantics, an inspectable runtime, and multiple native code-generation paths.
 </p>
 
 ---
 
-## The idea
+## The design contract
 
-WORST is an independently implemented, statically typed compiled language for systems-level programming. Its design is deliberately explicit: integer widths are part of the type, raw-pointer operations cross an `unsafe` boundary, non-Copy values can move, and scope cleanup can be expressed with `defer`.
+WORST is an independently implemented, statically typed compiled language for systems-level programming. The central idea is not to hide machine-level decisions behind friendly syntax: integer widths are explicit, raw-pointer access crosses an `unsafe` boundary, non-Copy values have move semantics, and scope cleanup is written with `defer`.
 
-It is not a C transpiler wrapper or a syntax theme over another language. The repository contains the compiler frontend, semantic analysis, ownership/borrow tracking, intermediate representation, code generators, runtime support, standard library, command-line tools, and tests.
+This repository owns the implementation end to end: C11 lexer and parser, semantic analysis, ownership/borrow checks, intermediate representation, code generators, runtime, standard-library modules, CLI, editor tooling, and regression tests. WORST is not a thin syntax layer over another compiler.
 
-**Current release line:** `0.2.3` — an actively evolving Stage 0 / Stage 1 compiler. The safety model and non-x86 targets have documented limits; this project does not claim Rust-level memory safety or production 1.0 stability.
+**Current release line:** `0.2.3` — an evolving Stage 0 / Stage 1 compiler. Its checker is conservative rather than a proof of memory safety; some targets and language features remain experimental. The project deliberately documents those boundaries instead of advertising unfinished features as complete.
+
+### The choices the language makes
+
+| Concern | WORST's current approach |
+| --- | --- |
+| Integer representation | Fixed-width signed and unsigned types; `usize` follows pointer width |
+| Memory access | References and slices for structured access; raw pointer dereference/indexing requires `unsafe` |
+| Resource lifetime | Explicit moves for supported owned values; `defer` for LIFO scope cleanup |
+| Native output | x86-64 System V assembly or C11 lowering through GCC/Clang |
+| Safety claims | Conservative compile-time checks with documented gaps; unsafe code remains the programmer's responsibility |
 
 ## What makes WORST, WORST
 
@@ -197,6 +207,8 @@ WORST_CC=clang WORST_SANITIZE=1 worst run main.wr --backend=c
 | Reference/slice escape checks | Limited |
 | Raw pointers behind `unsafe` | Limited; programmer-audited |
 | Generic syntax and monomorphization | Experimental |
+| Character literals | Implemented as single-byte values; Unicode scalar semantics are planned |
+| Empty or raw-newline character literals | Rejected by the lexer |
 | Indentation-delimited blocks | Experimental |
 | ARM64 and WASM targets | Experimental / target-dependent |
 | Full NLL, traits, async runtime, production self-hosting | Not implemented |
@@ -221,7 +233,9 @@ The current pass recognizes function, conditional, loop, and `unsafe` block head
 
 ## Test, fuzz, inspect
 
-The repository includes compiler conformance and negative tests, safety regressions, backend checks, and developer tooling. Run the commands locally rather than relying on a README badge as evidence for a particular commit:
+The test suite is structured around observable compiler behavior rather than parser-only snapshots: valid programs are compiled and executed, invalid ownership/borrow/lifetime cases must be rejected with source locations, and available backends are compared for output and exit status. Sanitizer and mutation-fuzz jobs add crash and undefined-behavior detection. None of these checks proves the compiler defect-free; they make regressions reproducible.
+
+Run the commands locally rather than relying on a README badge as evidence for a particular commit:
 
 ```sh
 make test
@@ -244,13 +258,14 @@ The project includes an experimental LSP server in `tools/worst_lsp.py`. Its doc
 ## Repository map
 
 ```text
-src/          C11 compiler: frontend, semantics, IR, code generation
-runtime/      Runtime and platform support
-std/          WORST standard library
-tests/        Positive, negative, safety, and regression tests
-tools/        LSP and developer utilities
-benchmarks/   Benchmark programs and runner
-docs/         Specification, memory model, bootstrap notes, reports
+src/          C11 compiler: lexer, parser, semantic analysis, IR, backends
+runtime/      Runtime intrinsics and platform-specific support
+std/          WORST standard-library modules
+ tests/pass/  Executable conformance programs
+ tests/fail/  Programs that must be rejected by semantic/lexer checks
+tools/        Experimental LSP and developer utilities
+benchmarks/   Benchmark inputs, harness, and recorded measurements
+docs/         Language spec, memory model, bootstrap, roadmap, reports
 assets/       Project banner and artwork
 ```
 
