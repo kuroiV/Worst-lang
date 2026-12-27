@@ -35,3 +35,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 - Update C11 and x86-64 code generation to use the shared range-check helper and add runtime regressions for both invalid cases.
 
 - Route C backend slice construction through `worst_slice_make`, which checks both endpoints and offset multiplication before performing pointer arithmetic.
+
+- Harden slice construction against element-offset multiplication and pointer-address overflow; avoid undefined null-pointer arithmetic for zero-offset slices.
+- Fix C backend slice lowering to pass the element byte size itself (not `sizeof` an integer literal), preserving correct offsets for element types such as `i64`.
