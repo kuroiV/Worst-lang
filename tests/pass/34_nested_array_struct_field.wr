@@ -1,0 +1,13 @@
+module main;
+
+struct Packet {
+    bytes: [3]u8,
+}
+
+fn main() -> i64 {
+    let packet = Packet { bytes: [1 as u8, 2 as u8, 3 as u8] };
+    if packet.bytes[0] == 1 as u8 && packet.bytes[1] == 2 as u8 && packet.bytes[2] == 3 as u8 {
+        return 0;
+    }
+    return 1;
+}
