@@ -19,9 +19,8 @@ fn main() -> i64 {
     {
         let reference = &mut outer;
         reference.inner.bump();
+        println_i64(reference.inner.value);
     }
-    if outer.inner.value == 5 {
-        return 0;
-    }
-    return 1;
+    println_i64(outer.inner.value);
+    return 0;
 }
