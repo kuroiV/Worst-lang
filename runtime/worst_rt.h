@@ -47,8 +47,14 @@ static inline worst_slice worst_slice_make(void *base, size_t lo, size_t hi,
     if (WORST_UNLIKELY(lo > hi || hi > len)) worst_slice_range_panic(lo, hi, len);
     if (WORST_UNLIKELY(elem_size != 0 && lo > SIZE_MAX / elem_size))
         worst_slice_range_panic(lo, hi, len);
+    size_t byte_offset = lo * elem_size;
+    uintptr_t address = (uintptr_t)base;
+    if (WORST_UNLIKELY(byte_offset > UINTPTR_MAX - address))
+        worst_slice_range_panic(lo, hi, len);
+    if (WORST_UNLIKELY(base == NULL && byte_offset != 0))
+        worst_slice_range_panic(lo, hi, len);
     worst_slice result = {0};
-    result.ptr = (uint8_t *)base + lo * elem_size;
+    result.ptr = byte_offset == 0 ? base : (void *)(address + byte_offset);
     result.len = hi - lo;
     return result;
 }
