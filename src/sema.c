@@ -362,8 +362,13 @@ static bool types_compatible(Type *expected, Type *actual) {
 
 static void mark_moved(Sema *s, VarSym *mv, SrcLoc loc) {
     if (!mv) return;
+    if (mv->shared_borrows > 0 || mv->mut_borrows > 0) {
+        worst_error(loc, "cannot move '%s' while it is borrowed; end all active borrows before transferring ownership", mv->name);
+        return;
+    }
     if (s->loop_depth > mv->loop_depth) {
         worst_error(loc, "cannot move '%s' inside loop (defined outside loop)", mv->name);
+        return;
     }
     mv->own_state = OWN_MOVED;
 }
