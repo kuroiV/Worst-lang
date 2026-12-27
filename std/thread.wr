@@ -7,3 +7,7 @@ pub fn current_id() -> u64 {
 pub fn parallel_sum_i64(ptr: *i64, len: usize, nthreads: i64) -> i64 {
     return par_sum_i64(ptr, len, nthreads);
 }
+
+pub fn parallel_matmul_f64(a: *f64, b: *f64, out: *mut f64, n: usize, nthreads: i64) -> void {
+    par_matmul_f64(a, b, out, n, nthreads);
+}
