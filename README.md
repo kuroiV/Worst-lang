@@ -59,6 +59,8 @@ See [Roadmap to 1.0](docs/ROADMAP_1.0.md) for version goals, acceptance criteria
 ## Documentation
 
 - [Language specification](docs/SPEC.md)
+- [Indentation syntax proposal](docs/INDENTATION_SYNTAX.md)
+- [Capability audit](docs/CAPABILITY_AUDIT.md)
 - [Memory model and adversarial audit](docs/MEMORY_MODEL.md)
 - [Bootstrap and self-hosting](docs/BOOTSTRAP.md)
 - [Benchmark report](docs/BENCHMARK_REPORT.md)
