@@ -491,6 +491,15 @@ for args, marker in [
              f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
 
 
+invalid_doc = subprocess.run([WORST, "doc", "tests/fail/31_indentation_empty_block_dedent.wr"],
+                             capture_output=True, text=True, timeout=10)
+if invalid_doc.returncode != 0 and "expected an indented block body" in invalid_doc.stderr:
+    ok("doc rejects invalid indentation source")
+else:
+    fail("doc rejects invalid indentation source",
+         f"rc={invalid_doc.returncode} stdout={invalid_doc.stdout!r} stderr={invalid_doc.stderr!r}")
+
+
 print("\n=== 9. Security Regression Tests ===")
 marker = os.path.join(tempfile.gettempdir(), "worst_cmd_inj_marker")
 if os.path.exists(marker):
