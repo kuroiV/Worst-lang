@@ -1,0 +1,10 @@
+module main;
+
+fn main() -> i64 {
+    let signed: i64 = -1;
+    let unsigned: u64 = 1;
+    if signed < unsigned {
+        return 1;
+    }
+    return 0;
+}
