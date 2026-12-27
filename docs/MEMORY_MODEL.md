@@ -64,3 +64,8 @@ Before a 1.0 safety claim, WORST still needs:
 ## 8. Transactional borrow-state replacement
 
 Replacing a reference held by a local binding validates the new loan before releasing the previous loan. If the replacement conflicts with another active borrow, the destination retains its previous loan and the original owner remains protected. Regression coverage is in tests/fail/39_borrow_assignment_transaction.wr.
+
+
+## 9. Moving borrowed owners
+
+A tracked value cannot be moved while any shared or mutable borrow of its storage remains active. Ownership transfer is rejected without changing the source state. This applies to owned pointers and owned aggregates tracked by the semantic analyzer; raw-pointer aliases and unsafe/foreign code remain outside the checker guarantee. Regression coverage is in tests/fail/40_move_while_borrowed.wr.
