@@ -392,6 +392,16 @@ TokenList lex_source(const char *filename, const char *src) {
             if (*p == '\'') {
                 p++;
                 col++;
+            } else if (!malformed && *p && *p != '\n' && *p != '\r') {
+                worst_error(loc, "character literal must contain exactly one byte");
+                while (*p && *p != '\'' && *p != '\n' && *p != '\r') {
+                    p++;
+                    col++;
+                }
+                if (*p == '\'') {
+                    p++;
+                    col++;
+                }
             } else if (!malformed) {
                 worst_error(loc, "unterminated character literal");
             }
