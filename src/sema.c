@@ -637,8 +637,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                             type_to_str(lt), type_to_str(rt));
             }
             /* Move RHS if non-Copy */
-            if (!type_is_copy(rt) && e->u.assign.rhs->kind == EXPR_IDENT) {
-                VarSym *mv = lookup_var(s, e->u.assign.rhs->u.ident.name);
+            if (!type_is_copy(rt)) {
+                const char *move_root = extract_root_var(e->u.assign.rhs);
+                VarSym *mv = move_root ? lookup_var(s, move_root) : NULL;
                 if (mv) mark_moved(s, mv, e->loc);
             }
             e->type = lt;
@@ -959,8 +960,9 @@ static void check_stmt(Sema *s, Stmt *st) {
                             st->u.let.name, type_to_str(hint), type_to_str(it));
             }
             /* Move RHS if non-Copy */
-            if (!type_is_copy(it) && st->u.let.init && st->u.let.init->kind == EXPR_IDENT) {
-                VarSym *mv = lookup_var(s, st->u.let.init->u.ident.name);
+            if (!type_is_copy(it) && st->u.let.init) {
+                const char *move_root = extract_root_var(st->u.let.init);
+                VarSym *mv = move_root ? lookup_var(s, move_root) : NULL;
                 if (mv) mark_moved(s, mv, st->loc);
             }
             st->u.let.resolved_type = final_t;
