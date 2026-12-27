@@ -18,11 +18,11 @@ impl CsvBuf {
     fn ensure(self: &mut CsvBuf, extra: usize) -> void {
         let max_value: usize = (0 as usize) - (1 as usize);
         let max_index: usize = 9223372036854775807 as usize;
-        if self.len > max_index || extra > max_index - self.len {
-            panic("CsvBuf length exceeds supported i64 index range");
-        }
         if extra > max_value - self.len {
             panic("CsvBuf length overflow");
+        }
+        if self.len > max_index || extra > max_index - self.len {
+            panic("CsvBuf length exceeds supported i64 index range");
         }
         let need: usize = self.len + extra;
         if need <= self.cap { return; }
