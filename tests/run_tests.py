@@ -26,7 +26,11 @@ for path in sorted(glob.glob("tests/pass/*.wr")):
     outputs = {}
     for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
         res = subprocess.run([WORST, "run", path, f"--backend={backend}"],
-                             capture_output=True, text=True, timeout=15)
+                             capture_output=True, text=True, errors="replace", timeout=15)
+        if "\\ufffd" in res.stdout or "\\ufffd" in res.stderr:
+            fail(f"{os.path.basename(path)} [{backend}]", 
+                 f"non-UTF-8 process output: stdout={res.stdout!r} stderr={res.stderr!r}")
+            continue
         if res.returncode != 0:
             fail(f"{os.path.basename(path)} [{backend}]", f"rc={res.returncode} stderr={res.stderr.strip()}")
         else:
