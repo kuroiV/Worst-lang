@@ -1,0 +1,5 @@
+module main;
+fn main() -> i64 {
+    let value: i64 = '\q';
+    return value;
+}
