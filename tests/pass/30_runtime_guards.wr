@@ -3,19 +3,19 @@ import fs;
 import net;
 
 fn main() -> i64 {
-    if fs.exists("/dev/null\0tail") { return 1; }
-    if net.listen_loopback(70000) != -1 { return 2; }
-    if net.connect_loopback(-1) != -1 { return 3; }
-    if fs.write_bytes("/dev/null", 0 as *u8, 1 as usize) != -1 { return 4; }
-    if fs.read_bytes("/dev/null", 0 as *mut u8, 1 as usize) != -1 { return 5; }
-    if net.send_bytes(-1, 0 as *u8, 1 as usize) != -1 { return 6; }
-    if net.recv_bytes(-1, 0 as *mut u8, 1 as usize) != -1 { return 7; }
-    if net.close_fd(2147483648) != -1 { return 8; }
+    if fs_exists("/dev/null\0tail") { return 1; }
+    if tcp_listen(70000) != -1 { return 2; }
+    if tcp_connect_loopback(-1) != -1 { return 3; }
+    if fs_write_bytes("/dev/null", 0 as *u8, 1 as usize) != -1 { return 4; }
+    if fs_read_bytes("/dev/null", 0 as *mut u8, 1 as usize) != -1 { return 5; }
+    if net_send(-1, 0 as *u8, 1 as usize) != -1 { return 6; }
+    if net_recv(-1, 0 as *mut u8, 1 as usize) != -1 { return 7; }
+    if net_close(2147483648) != -1 { return 8; }
 
-    if fs.exists("/dev/full") {
+    if fs_exists("/dev/full") {
         let p: *mut u8 = alloc_bytes(1 as usize);
         unsafe { p[0] = 65 as u8; }
-        let write_result: i64 = fs.write_bytes("/dev/full", p as *u8, 1 as usize);
+        let write_result: i64 = fs_write_bytes("/dev/full", p as *u8, 1 as usize);
         free_bytes(p);
         if write_result != -1 { return 9; }
     }
