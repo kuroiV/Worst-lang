@@ -1,0 +1,12 @@
+fn main() -> i64:
+    let mut total: i64 = 0
+    for i in 1..4:
+        total += i
+    while total < 10:
+        total += 1
+    if total == 10:
+        return 0
+    else if total == 11:
+        return 1
+    else:
+        return 2
