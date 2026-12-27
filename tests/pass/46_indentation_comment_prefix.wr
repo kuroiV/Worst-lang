@@ -1,7 +1,7 @@
 /* A comment before an indentation-delimited function header. */
 fn main() -> i64:
     /* A standalone comment inside the function body. */
-    /* A leading inline block comment must not affect indentation. */ let answer = 42
+    /* A leading inline block comment must not affect indentation. */let answer = 42
 
     if answer == 42 /* trailing block comment on a header */:
         /* Nested comments remain masked: /* inner */ */
