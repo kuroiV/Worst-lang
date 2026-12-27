@@ -27,6 +27,8 @@ jobs:
         run: make clean all check CC=${{ matrix.compiler }}
       - name: Run conformance, safety, differential, fuzz and LSP tests
         run: make test
+      - name: Run 20-second mutation fuzz smoke
+        run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 42 --artifact-dir /tmp/worst-fuzz-smoke
 
   sanitizers:
     name: ASan + UBSan (${{ matrix.compiler }})
@@ -53,6 +55,11 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: make test
+      - name: Run instrumented 20-second mutation fuzz smoke
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 43 --artifact-dir /tmp/worst-fuzz-asan
 
   arm64-c-backend:
     name: Build and test (Linux ARM64 C backend)
