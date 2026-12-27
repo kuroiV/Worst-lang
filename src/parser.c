@@ -339,12 +339,16 @@ static Expr *parse_unary(Parser *p) {
         if (t->kind == TOK_AMP && match_tok(p, TOK_KW_MUT)) {
             Expr *u = new_expr(EXPR_UNARY, t->loc);
             u->u.unary.op = TOK_KW_MUT; /* &mut */
+            p->depth++;
             u->u.unary.rhs = parse_unary(p);
+            p->depth--;
             return u;
         }
         Expr *u = new_expr(EXPR_UNARY, t->loc);
         u->u.unary.op = t->kind;
+        p->depth++;
         u->u.unary.rhs = parse_unary(p);
+        p->depth--;
         return u;
     }
     return parse_postfix(p);
