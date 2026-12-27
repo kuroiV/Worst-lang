@@ -1030,12 +1030,12 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
             emit_pop(c, "rsi"); /* len */
             emit_push(c, "rcx");
             emit_push(c, "r8");
-            fprintf(c->out, "    mov rdi, rcx\n");
-            emit_call_aligned(c, "worst_slice_check");
+            fprintf(c->out, "    mov rdi, r8\n    mov rdx, rsi\n    mov rsi, rcx\n");
+            emit_call_aligned(c, "worst_slice_range_check");
+            fprintf(c->out, "    mov rdx, rax\n");
             emit_pop(c, "r8");
             emit_pop(c, "rcx");
             emit_pop(c, "rax");
-            fprintf(c->out, "    mov rdx, rcx\n    sub rdx, r8\n");
             fprintf(c->out, "    imul r8, r8, %zu\n    add rax, r8\n", esz);
             break;
         }
