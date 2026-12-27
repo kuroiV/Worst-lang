@@ -1,7 +1,7 @@
 module http;
 
 pub fn is_get_request(req: *u8, len: usize) -> bool {
-    if len < 4 { return false; }
+    if len < 4 || (req as usize) == (0 as usize) { return false; }
     unsafe {
         if req[0] == (71 as u8) && req[1] == (69 as u8) && req[2] == (84 as u8) && req[3] == (32 as u8) {
             return true;
@@ -11,7 +11,7 @@ pub fn is_get_request(req: *u8, len: usize) -> bool {
 }
 
 pub fn is_post_request(req: *u8, len: usize) -> bool {
-    if len < 5 { return false; }
+    if len < 5 || (req as usize) == (0 as usize) { return false; }
     unsafe {
         if req[0] == (80 as u8) && req[1] == (79 as u8) && req[2] == (83 as u8) && req[3] == (84 as u8) && req[4] == (32 as u8) {
             return true;
@@ -21,6 +21,10 @@ pub fn is_post_request(req: *u8, len: usize) -> bool {
 }
 
 pub fn parse_path(req: *u8, len: usize, out: *mut u8, out_cap: usize) -> i64 {
+    if len == (0 as usize) || (req as usize) == (0 as usize) ||
+       out_cap == (0 as usize) || (out as usize) == (0 as usize) {
+        return -1;
+    }
     let n: i64 = len as i64;
     let cap: i64 = out_cap as i64;
     let mut start: i64 = -1;
@@ -48,7 +52,7 @@ pub fn parse_path(req: *u8, len: usize, out: *mut u8, out_cap: usize) -> i64 {
 }
 
 pub fn write_status_200_hdr(out: *mut u8, out_cap: usize) -> i64 {
-    if out_cap < 20 { return -1; }
+    if out_cap < 20 || (out as usize) == (0 as usize) { return -1; }
     unsafe {
         out[0]  = 72 as u8;  // H
         out[1]  = 84 as u8;  // T
