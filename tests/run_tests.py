@@ -310,8 +310,10 @@ try:
     res = subprocess.run([WORST, "check", deep_path], capture_output=True, text=True, timeout=10)
     if res.returncode < 0:
         fail("deep_nesting_400", f"crashed with signal {-res.returncode}")
+    elif res.returncode == 0 or "maximum expression nesting depth exceeded" not in res.stderr:
+        fail("deep_nesting_400", f"expected bounded-depth diagnostic, got rc={res.returncode} stderr={res.stderr.strip()}")
     else:
-        ok("deep_nesting_400 (graceful rejection, no stack overflow)")
+        ok("deep_nesting_400 (bounded-depth diagnostic, no stack overflow)")
 finally:
     os.unlink(deep_path)
 
