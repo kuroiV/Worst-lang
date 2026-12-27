@@ -36,7 +36,7 @@ static size_t code_length(const char *s, size_t n) {
         char c = s[i];
         if (quote) {
             if (escaped) escaped = 0;
-            else if (c == '\\\\') escaped = 1;
+            else if (c == '\\') escaped = 1;
             else if (c == quote) quote = 0;
         } else if (c == '"' || c == '\'') {
             quote = c;
@@ -68,7 +68,7 @@ static int has_explicit_brace(const char *s, size_t n) {
         char c = s[i];
         if (quote) {
             if (escaped) escaped = 0;
-            else if (c == '\\\\') escaped = 1;
+            else if (c == '\\') escaped = 1;
             else if (c == quote) quote = 0;
             continue;
         }
@@ -176,7 +176,7 @@ char *normalize_indentation_source(const char *filename, const char *src) {
                 char c = s[j];
                 if (quote) {
                     if (escaped) escaped = 0;
-                    else if (c == '\\\\') escaped = 1;
+                    else if (c == '\\') escaped = 1;
                     else if (c == quote) quote = 0;
                 } else if (c == '"' || c == '\'') quote = c;
                 else if (c == '{') brace_depth++;
