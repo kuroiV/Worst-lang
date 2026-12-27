@@ -274,6 +274,18 @@ overflow_cases = [
     ("nn_matrix_element_count_overflow",
      "module main; import nn; fn main() -> i64 { dense_forward(0 as *f64, 0 as *f64, 0 as *f64, 0 as *mut f64, 4294967296 as usize, 4294967296 as usize); return 0; }",
      "NN matrix element count exceeds supported i64 index range"),
+    ("hash_len_exceeds_i64",
+     "module main; import hash; fn main() -> i64 { fnv1a_64(1 as *u8, ((0 as usize) - (1 as usize))); return 0; }",
+     "hash input length exceeds supported i64 index range"),
+    ("sort_len_exceeds_i64",
+     "module main; import sort; fn main() -> i64 { is_sorted_i64(1 as *i64, ((0 as usize) - (1 as usize))); return 0; }",
+     "sort length exceeds supported i64 index range"),
+    ("cli_eq_null_buffer",
+     "module main; import cli; fn main() -> i64 { eq_bytes(0 as *u8, 1 as *u8, 1 as usize); return 0; }",
+     "eq_bytes received a null buffer pointer"),
+    ("cli_parse_null_buffer",
+     "module main; import cli; fn main() -> i64 { parse_i64_bytes(0 as *u8, 1 as usize, 0); return 0; }",
+     "parse_i64_bytes received a null input pointer"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
