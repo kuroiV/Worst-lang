@@ -1,12 +1,23 @@
 module cli;
 
+fn checked_cli_len(len: usize) -> i64 {
+    if len > 9223372036854775807 as usize {
+        panic("CLI byte length exceeds supported i64 index range");
+    }
+    return len as i64;
+}
+
 pub fn is_digit(b: u8) -> bool {
     return b >= (48 as u8) && b <= (57 as u8);
 }
 
 pub fn eq_bytes(a: *u8, b: *u8, len: usize) -> bool {
+    let n: i64 = checked_cli_len(len);
+    if len > (0 as usize) && ((a as usize) == (0 as usize) || (b as usize) == (0 as usize)) {
+        panic("eq_bytes received a null buffer pointer");
+    }
     unsafe {
-        for i in 0..(len as i64) {
+        for i in 0..n {
             if a[i] != b[i] {
                 return false;
             }
@@ -16,7 +27,9 @@ pub fn eq_bytes(a: *u8, b: *u8, len: usize) -> bool {
 }
 
 pub fn parse_i64_bytes(ptr: *u8, len: usize, fallback: i64) -> i64 {
+    let n: i64 = checked_cli_len(len);
     if len == (0 as usize) { return fallback; }
+    if (ptr as usize) == (0 as usize) { panic("parse_i64_bytes received a null input pointer"); }
     let mut i: i64 = 0;
     let mut neg: bool = false;
     unsafe {
@@ -26,11 +39,11 @@ pub fn parse_i64_bytes(ptr: *u8, len: usize, fallback: i64) -> i64 {
         } else if ptr[0] == (43 as u8) { // '+'
             i = 1;
         }
-        if i >= (len as i64) { return fallback; }
+        if i >= n { return fallback; }
         let mut limit: u64 = 9223372036854775807 as u64;
         if neg { limit = 9223372036854775808 as u64; }
         let mut acc: u64 = 0 as u64;
-        while i < (len as i64) {
+        while i < n {
             let c: u8 = ptr[i];
             if !is_digit(c) { return fallback; }
             let digit: u64 = (c - (48 as u8)) as u64;
