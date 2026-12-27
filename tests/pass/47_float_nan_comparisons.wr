@@ -1,0 +1,12 @@
+module main;
+
+fn main() -> i64 {
+    let nan: f64 = worst_sqrt_f64(-1.0);
+    if nan < 0.0 { return 1; }
+    if nan <= 0.0 { return 2; }
+    if nan > 0.0 { return 3; }
+    if nan >= 0.0 { return 4; }
+    if nan == nan { return 5; }
+    if nan != nan { return 0; }
+    return 6;
+}
