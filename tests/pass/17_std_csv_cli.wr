@@ -19,6 +19,12 @@ fn main() -> i64 {
     println_i64(rows as i64);
     println_i64(clen as i64); // "1,250,-9\n2,0,42\n" = 16 bytes
 
+    let mut min_csv: CsvBuf = csv_buf_new();
+    min_csv.push_i64(-9223372036854775807 - 1);
+    min_csv.end_row();
+    if min_csv.len != (21 as usize) { return 1; }
+    min_csv.destroy();
+
     // 2. Test std/cli
     let num: *mut u8 = alloc_bytes(8 as usize);
     let num2: *mut u8 = alloc_bytes(8 as usize);

@@ -22,7 +22,12 @@ impl Arena {
     }
 
     pub fn destroy(self: &mut Arena) -> void {
-        free_bytes(self.base);
+        if (self.base as usize) != (0 as usize) {
+            free_bytes(self.base);
+            self.base = 0 as *mut u8;
+        }
+        self.cap = 0 as usize;
+        self.offset = 0 as usize;
     }
 }
 

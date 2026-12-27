@@ -13,6 +13,7 @@ fn main() -> i64 {
         val = p[0] as i64;
     }
     arena.destroy();
+    arena.destroy();
     if val == 106 {
         println_i64(val);
         return 0;

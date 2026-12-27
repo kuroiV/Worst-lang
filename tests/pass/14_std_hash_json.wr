@@ -43,5 +43,12 @@ fn main() -> i64 {
     println_i64(jb.byte_at(0 as usize) as i64);
     println_i64(jb.byte_at(jb.len - (1 as usize)) as i64);
     jb.destroy();
+
+    let mut min_json: JsonBuf = json_buf_new();
+    min_json.push_i64(-9223372036854775807 - 1);
+    if min_json.len != (20 as usize) { return 1; }
+    if min_json.byte_at(0 as usize) != (45 as u8) { return 2; }
+    if min_json.byte_at(19 as usize) != (56 as u8) { return 3; }
+    min_json.destroy();
     return 0;
 }
