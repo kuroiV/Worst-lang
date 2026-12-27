@@ -97,6 +97,10 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "25_duplicate_mut_reborrow_call.wr": "cannot pass overlapping mutable borrows of 'value'",
             "26_method_receiver_argument_alias.wr": "method receiver and argument create overlapping borrows of 'counter'",
             "27_read_while_mutably_borrowed.wr": "cannot read 'value' while it is mutably borrowed",
+            "33_empty_character_literal.wr": "empty character literal",
+            "34_newline_character_literal.wr": "newline in character literal",
+            "35_incomplete_character_escape.wr": "incomplete character escape",
+            "36_multibyte_character_literal.wr": "unterminated character literal",
         }
         expected_hint = hint_by_test.get(os.path.basename(path))
         if expected_hint and expected_hint not in res.stderr:
