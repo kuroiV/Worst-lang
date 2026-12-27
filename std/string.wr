@@ -1,5 +1,19 @@
 module string;
 
+fn checked_str_len(len: usize) -> i64 {
+    if len > 9223372036854775807 as usize {
+        panic("StrBuf length exceeds supported i64 index range");
+    }
+    return len as i64;
+}
+
+fn checked_str_capacity(cap: usize) -> usize {
+    if cap > 9223372036854775807 as usize {
+        panic("StrBuf allocation exceeds supported i64 index range");
+    }
+    return cap;
+}
+
 own struct StrBuf {
     data: *mut u8,
     len: usize,
@@ -8,16 +22,24 @@ own struct StrBuf {
 
 impl StrBuf {
     pub fn push_byte(self: &mut StrBuf, b: u8) -> void {
+        if self.cap > 9223372036854775807 as usize {
+            panic("StrBuf capacity overflow");
+        }
+        let len_i64: i64 = checked_str_len(self.len);
+        if self.len > self.cap {
+            panic("StrBuf length exceeds capacity");
+        }
         if self.len >= self.cap {
-            let max_value: usize = (0 as usize) - (1 as usize);
-            if self.cap > max_value / (2 as usize) {
+            let max_index: usize = 9223372036854775807 as usize;
+            if self.cap > max_index / (2 as usize) {
                 panic("StrBuf capacity overflow");
             }
             let mut new_cap: usize = self.cap * (2 as usize);
             if self.cap == (0 as usize) { new_cap = 16 as usize; }
+            checked_str_capacity(new_cap);
             let new_buf: *mut u8 = alloc_bytes(new_cap);
             unsafe {
-                for i in 0..(self.len as i64) {
+                for i in 0..len_i64 {
                     new_buf[i] = self.data[i];
                 }
             }
@@ -28,7 +50,7 @@ impl StrBuf {
             self.cap = new_cap;
         }
         unsafe {
-            self.data[self.len as i64] = b;
+            self.data[len_i64] = b;
         }
         self.len = self.len + (1 as usize);
     }
@@ -37,8 +59,9 @@ impl StrBuf {
         if idx >= self.len {
             panic("StrBuf::byte_at index out of bounds");
         }
+        let index: i64 = checked_str_len(idx);
         unsafe {
-            return self.data[idx as i64];
+            return self.data[index];
         }
     }
 
@@ -59,6 +82,7 @@ impl StrBuf {
 pub fn strbuf_new(initial_cap: usize) -> StrBuf {
     let mut cap: usize = initial_cap;
     if cap == (0 as usize) { cap = 16 as usize; }
+    cap = checked_str_capacity(cap);
     return StrBuf {
         data: alloc_bytes(cap),
         len: 0 as usize,
