@@ -38,7 +38,7 @@ fn main() -> i64:
     return 1
 ```
 
-The indentation form is currently normalized into the existing parser grammar. It is not yet a separate lexer/parser mode; advanced multiline expressions and mixed indentation/brace layouts should use the established brace syntax.
+The indentation form is currently normalized into the existing parser grammar. It is not yet a separate lexer/parser mode; advanced multiline expressions and mixed indentation/brace layouts should use the established brace syntax. `worst fmt` accepts indentation input but currently emits the canonical brace-based format.
 
 ## Documentation
 - [Language Specification](docs/SPEC.md)
