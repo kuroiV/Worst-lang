@@ -219,6 +219,26 @@ try:
 finally:
     os.unlink(oob_path)
 
+
+print("\n=== 6d. Slice range validation ===")
+for label, bounds, expected in [
+    ("slice_start_after_end", "2:1", "slice start exceeds end"),
+    ("slice_end_out_of_bounds", "1:4", "slice end out of bounds"),
+]:
+    source = f"module main; fn main() -> i64 {{ let arr: [3]i64 = [1, 2, 3]; let s = arr[{bounds}]; return s.len as i64; }}"
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        slice_path = tf.name
+    try:
+        for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+            res = subprocess.run([WORST, "run", slice_path, f"--backend={backend}"], capture_output=True, text=True, timeout=10)
+            if res.returncode != 0 and expected in res.stderr:
+                ok(f"{label} [{backend}]")
+            else:
+                fail(f"{label} [{backend}]", f"rc={res.returncode} stderr={res.stderr}")
+    finally:
+        os.unlink(slice_path)
+
 print("\n=== 6b. Standard-library alignment contract ===")
 align_src = "module main; import bits; fn main() -> i64 { return align_up(13 as usize, 3 as usize) as i64; }"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
