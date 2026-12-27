@@ -15,5 +15,11 @@ fn main() -> i64 {
     let mut assigned_wide: i32 = 0;
     assigned_wide = 4294967297 as i32;
     println_i64(assigned_wide as i64);
+
+    let mut compound_byte: u8 = 200;
+    compound_byte += 100;
+    if assigned_byte != 44 { return 1; }
+    if compound_byte != 44 { return 2; }
+    if assigned_wide != 1 { return 3; }
     return 0;
 }
