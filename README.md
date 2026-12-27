@@ -1,52 +1,69 @@
-# WORST (`v0.2.3`)
+<!-- Banner: generated from the supplied WORST logo artwork. -->
+<p align="center">
+  <img src="assets/worst-banner.svg" alt="WORST — A systems programming language" width="100%">
+</p>
 
-WORST is a statically typed, compiled systems programming language with hybrid ownership/borrowing safety, bounds-checked slices, explicit `unsafe` boundaries, deterministic `defer` cleanup, and dual backends (native x86-64 System V ABI assembly and optimizing C11).
+<p align="center">
+  <a href="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kuroiV/Worst-lang/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Version" src="https://img.shields.io/badge/version-0.2.3--experimental-8ac926">
+</p>
 
-## Quickstart
+# WORST
+
+WORST is an experimental, statically typed systems programming language with a C11 backend and a native x86-64 backend.
+
+> **Status: Experimental.** The language, compiler, runtime, and toolchain are evolving; compatibility and safety guarantees are not yet frozen.
+
+## Example
+
+```worst
+fn main() -> i64 {
+    println("Hello from WORST")
+    return 0
+}
+```
+
+## Build and test
+
 ```sh
 make
+make test
 ./worst doctor
-./worst test
-./worst bench
 ```
 
-## Implemented CLI Commands
-- `worst new <name>` — Scaffold a new WORST project (`worst.toml` + `src/main.wr`)
-- `worst build <file.wr> [-o out] [--backend=x86_64|c] [--release]` — Compile to native ELF64 binary
-- `worst run <file.wr> [--backend=x86_64|c] [--release]` — Compile and execute
-- `worst check <file.wr>` — Run lexer, parser, typechecker, and borrow/lifetime checker
-- `worst fmt <file.wr> [--write]` — Format WORST source code
-- `worst lint <file.wr>` — Run static linter (module/unsafe audit)
-- `worst doc <file.wr>` — Generate Markdown API documentation
-- `worst test` — Run conformance, safety, bounds-check, and fuzzing suite
-- `worst bench` — Run comparative benchmarks (`WORST x86_64` vs `WORST C11 -O3` vs `C gcc -O3`)
-- `worst target` — Display target support matrix
-- `worst doctor` — Inspect host toolchain
+See the command-line help for the commands available in the current checkout.
+
+## Implemented foundations
+
+- Static types, local type inference, structs, enums, arrays, slices, and pattern matching.
+- Native x86-64 System V and generated C11 backends.
+- Hybrid ownership/borrowing checks, explicit `unsafe` boundaries, and deterministic `defer` cleanup.
+- Bounds-checked slices and runtime safety checks.
+- CLI tooling for build/run/check/fmt/lint/doc/test/bench/doctor/target.
+- Experimental LSP functionality.
+
+The list describes implemented foundations, not a claim that every language feature or platform is complete. Consult the specification and test suite for exact coverage.
+
+## Known limitations
+
+- Ownership and borrow analysis is not yet fully field-sensitive or equivalent to Rust's complete lifetime model.
+- Native backend ABI coverage and non-x86 targets are incomplete/experimental.
+- Generics, traits, closures, automatic drop, async, and self-hosting are not complete.
+- The standard library and cross-platform toolchain are still under development.
+- WORST is not yet a 1.0 release and should not be treated as a security-critical language.
+
+## Roadmap
+
+See [Roadmap to 1.0](docs/ROADMAP_1.0.md) for version goals, acceptance criteria, and the full capability checklist.
 
 ## Documentation
-- [Language Specification](docs/SPEC.md)
-- [Memory Model & Adversarial Audit](docs/MEMORY_MODEL.md)
-- [Bootstrap & Self-Hosting](docs/BOOTSTRAP.md)
-- [Benchmark Report](docs/BENCHMARK_REPORT.md)
 
+- [Language specification](docs/SPEC.md)
+- [Memory model and adversarial audit](docs/MEMORY_MODEL.md)
+- [Bootstrap and self-hosting](docs/BOOTSTRAP.md)
+- [Benchmark report](docs/BENCHMARK_REPORT.md)
+- [Phase 2 engineering plan](docs/PHASE2_PLAN.md)
 
-## Developer tooling (0.2.0-dev)
+## Contributing
 
-- `make test` — run compiler, safety, fuzz, bootstrap, and LSP tests.
-- `make check` — syntax-check Python tooling, including the mutation fuzzer.
-- `make fuzz FUZZ_SECONDS=60` — run deterministic frontend/backend mutation fuzzing for the requested duration.
-- `make install` — install `worst` and the standard library (override `PREFIX`).
-- `make uninstall` — remove the installed binary and standard library.
-
-A 24-hour ASan/UBSan fuzz campaign is available under GitHub Actions → **WORST 24-hour fuzz campaign** → **Run workflow**. It runs four sequential segments and preserves any crash corpus as an artifact.
-
-The LSP supports cross-open-document definition, references, and rename. See `CHANGELOG_0.2.0_DEV.md` for verified changes and explicit limitations.
-
-
-### Generated-program compiler
-
-Generated C and native assembly are linked with gcc by default. Set WORST_CC to a single compiler executable such as clang to select the linker/compiler. Set WORST_SANITIZE=1 to add AddressSanitizer and UndefinedBehaviorSanitizer flags to generated programs.
-
-```sh
-WORST_CC=clang WORST_SANITIZE=1 ./worst run tests/pass/01_hello_arith.wr --backend=c
-```
+Changes should include regression tests for both x86-64 and C backends where applicable. Do not weaken existing tests or claim support without reproducible evidence. See the repository issues and current CI results before submitting changes.
