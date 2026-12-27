@@ -65,7 +65,47 @@ for label, source in [
     finally:
         os.unlink(numeric_path)
 
-print("\n=== 4. Compile-Time Division-by-Zero Diagnostics ===")
+print("\n=== 4. Numeric Separator and Malformed Literal Validation ===")
+invalid_numeric_literals = [
+    ("decimal_double_separator", "1__2"), ("decimal_trailing_separator", "12_"),
+    ("hex_leading_separator", "0x_FF"), ("binary_invalid_digit", "0b102"),
+    ("binary_double_separator", "0b1__0"), ("identifier_after_number", "123abc"),
+    ("float_double_separator", "1.2__5"),
+]
+for label, literal in invalid_numeric_literals:
+    source = f"module main; fn main() -> i64 {{ return {literal}; }}"
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        numeric_path = tf.name
+    try:
+        res = subprocess.run([WORST, "check", numeric_path], capture_output=True, text=True, timeout=10)
+        if res.returncode != 0 and ("numeric separators" in res.stderr or "invalid character following numeric literal" in res.stderr):
+            ok(label)
+        else:
+            fail(label, f"rc={res.returncode} stderr={res.stderr.strip()}")
+    finally:
+        os.unlink(numeric_path)
+
+valid_numeric_literals = [
+    ("decimal_separator", "1_000", "i64"), ("hex_separator", "0xCA_FE", "i64"),
+    ("binary_separator", "0b1010_0101", "i64"), ("float_separator", "1.2_5", "f64"),
+    ("exponent_separator", "1e1_2", "f64"),
+]
+for label, literal, result_type in valid_numeric_literals:
+    source = f"module main; fn main() -> {result_type} {{ return {literal}; }}"
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        numeric_path = tf.name
+    try:
+        res = subprocess.run([WORST, "check", numeric_path], capture_output=True, text=True, timeout=10)
+        if res.returncode == 0:
+            ok(label)
+        else:
+            fail(label, f"rc={res.returncode} stderr={res.stderr.strip()}")
+    finally:
+        os.unlink(numeric_path)
+
+print("\n=== 5. Compile-Time Division-by-Zero Diagnostics ===")
 for label, source in [
     ("integer_division_by_zero", "module main; fn main() -> i64 { return 9 / 0; }"),
     ("integer_remainder_by_zero", "module main; fn main() -> i64 { return 9 % 0; }"),
@@ -83,7 +123,7 @@ for label, source in [
     finally:
         os.unlink(divzero_path)
 
-print("\n=== 5. Runtime Bounds-Check Panic Test ===")
+print("\n=== 6. Runtime Bounds-Check Panic Test ===")
 oob_src = """module main;
 fn main() -> i64 {
     let arr: [3]i64 = [1, 2, 3];
@@ -106,7 +146,7 @@ try:
 finally:
     os.unlink(oob_path)
 
-print("\n=== 6. Adversarial & Fuzzing Tests (Crash Resistance) ===")
+print("\n=== 7. Adversarial & Fuzzing Tests (Crash Resistance) ===")
 deep_expr = "module main;\nfn main() -> i64 {\n    let x: i64 = " + ("(" * 400) + "1" + (")" * 400) + ";\n    return x;\n}\n"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
     tf.write(deep_expr)
@@ -152,7 +192,7 @@ for i in range(300):
 if fuzz_crashes == 0:
     ok("fuzz_300_mutated_inputs (0 crashes)")
 
-print("\n=== 7. Toolchain CLI Tests ===")
+print("\n=== 8. Toolchain CLI Tests ===")
 for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
              ["lint", "tests/pass/02_structs_methods.wr"], ["doc", "tests/pass/02_structs_methods.wr"], ["ir", "tests/pass/01_hello_arith.wr"], ["profile", "tests/pass/01_hello_arith.wr"], ["pkg", "list"], ["pkg", "lock", os.path.join(tempfile.gettempdir(), "worst_test.lock")], ["build", "tests/pass/01_hello_arith.wr", "--backend=wasm", "-o", os.path.join(tempfile.gettempdir(), "worst_test.wat")], ["build", "tests/pass/01_hello_arith.wr", "--backend=arm64", "-o", os.path.join(tempfile.gettempdir(), "worst_test_arm64.s")]]:
     res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
@@ -162,7 +202,7 @@ for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
         fail(f"cli {' '.join(args[:2])}", res.stderr)
 
 
-print("\n=== 8. Security Regression Tests ===")
+print("\n=== 9. Security Regression Tests ===")
 marker = os.path.join(tempfile.gettempdir(), "worst_cmd_inj_marker")
 if os.path.exists(marker):
     os.unlink(marker)
@@ -191,7 +231,7 @@ else:
     fail("cli clean", res_clean.stderr)
 
 
-print("\n=== 9. Self-Hosting Bootstrap Tests ===")
+print("\n=== 10. Self-Hosting Bootstrap Tests ===")
 import platform
 boot_backends = ["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]
 for bfile, expected in [("bootstrap/lexer.wr", "5"), ("bootstrap/parser.wr", "34"), ("bootstrap/codegen.wr", "34")]:
@@ -204,7 +244,7 @@ for bfile, expected in [("bootstrap/lexer.wr", "5"), ("bootstrap/parser.wr", "34
             fail(f"{bfile} [{backend}]", f"rc={res.returncode} out={res.stdout!r} err={res.stderr}")
 
 
-print("\n=== 10. Minimal LSP Server Smoke Test ===")
+print("\n=== 11. Minimal LSP Server Smoke Test ===")
 import json
 def lsp_frame(obj):
     raw = json.dumps(obj).encode("utf-8")

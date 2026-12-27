@@ -75,6 +75,22 @@ static TokenKind lookup_kw(const char *s, size_t len) {
     return TOK_IDENT;
 }
 
+static bool numeric_digit_for_base(char c, int base) {
+    if (base == 2) return c == '0' || c == '1';
+    if (base == 10) return c >= '0' && c <= '9';
+    return isxdigit((unsigned char)c) != 0;
+}
+
+static bool valid_numeric_separators(const char *s, size_t len, int base) {
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] != '_') continue;
+        if (i == 0 || i + 1 >= len ||
+            !numeric_digit_for_base(s[i - 1], base) ||
+            !numeric_digit_for_base(s[i + 1], base)) return false;
+    }
+    return true;
+}
+
 TokenList lex_source(const char *filename, const char *src) {
     TokenList list = {0};
     const char *p = src;
@@ -161,7 +177,9 @@ TokenList lex_source(const char *filename, const char *src) {
         if (isdigit((unsigned char)c)) {
             const char *start = p;
             bool is_float = false;
+            int literal_base = 10;
             if (c == '0' && (p[1] == 'x' || p[1] == 'X')) {
+                literal_base = 16;
                 p += 2;
                 col += 2;
                 if (!isxdigit((unsigned char)*p)) {
@@ -172,6 +190,7 @@ TokenList lex_source(const char *filename, const char *src) {
                     col++;
                 }
             } else if (c == '0' && (p[1] == 'b' || p[1] == 'B')) {
+                literal_base = 2;
                 p += 2;
                 col += 2;
                 if (*p != '0' && *p != '1') {
@@ -206,13 +225,23 @@ TokenList lex_source(const char *filename, const char *src) {
                     if (!isdigit((unsigned char)*p)) {
                         worst_error(loc, "invalid float exponent");
                     }
-                    while (isdigit((unsigned char)*p)) {
+                    while (isdigit((unsigned char)*p) || *p == '_') {
                         p++;
                         col++;
                     }
                 }
             }
             size_t len = (size_t)(p - start);
+            if (!valid_numeric_separators(start, len, literal_base)) {
+                worst_error(loc, "numeric separators must appear between valid digits");
+            }
+            if (isalnum((unsigned char)*p) || *p == '_') {
+                worst_error(loc, "invalid character following numeric literal");
+                while (isalnum((unsigned char)*p) || *p == '_') {
+                    p++;
+                    col++;
+                }
+            }
             char *clean = xmalloc(len + 1);
             size_t ci = 0;
             for (size_t i = 0; i < len; i++) {

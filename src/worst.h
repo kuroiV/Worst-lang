@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define WORST_VERSION "0.2.2"
+#define WORST_VERSION "0.2.3"
 
 /* =========================================================================
  * Diagnostics & Source Locations

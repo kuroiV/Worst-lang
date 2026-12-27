@@ -1,0 +1,10 @@
+# WORST 0.2.3
+
+## Lexer correctness and hardening
+
+- Reject numeric separators unless each underscore is between valid digits for the literal base.
+- Reject invalid alphanumeric suffixes and invalid base digits instead of silently tokenizing the remainder as a separate identifier or number.
+- Accept separators in decimal exponents (for example, `1e1_2`).
+- Add positive and negative regression coverage for decimal, hexadecimal, binary, and floating-point literals.
+
+Generic monomorphization and full lifetime analysis remain planned work; this release does not claim those features are implemented.

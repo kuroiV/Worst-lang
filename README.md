@@ -1,4 +1,4 @@
-# WORST (`v0.2.2`)
+# WORST (`v0.2.3`)
 
 WORST is a statically typed, compiled systems programming language with hybrid ownership/borrowing safety, bounds-checked slices, explicit `unsafe` boundaries, deterministic `defer` cleanup, and dual backends (native x86-64 System V ABI assembly and optimizing C11).
 
