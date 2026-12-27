@@ -422,16 +422,16 @@ static void emit_c_expr(CGC *c, Expr *e) {
             if (at->kind == TY_SLICE || at->kind == TY_STR) fputs(".ptr", out);
             fputs(") + (", out);
             emit_c_expr(c, e->u.slice.lo);
-            fputs(")), .len = (worst_slice_check((size_t)(", out);
+            fputs(")), .len = (worst_slice_range_check((size_t)(", out);
+            emit_c_expr(c, e->u.slice.lo);
+            fputs("), (size_t)(", out);
             emit_c_expr(c, e->u.slice.hi);
-            if (at->kind == TY_ARRAY) fprintf(out, "), %zu) - (size_t)(", at->array_len);
+            if (at->kind == TY_ARRAY) fprintf(out, "), %zu)) })", at->array_len);
             else {
                 fputs("), ", out);
                 emit_c_expr(c, e->u.slice.arr);
-                fputs(".len) - (size_t)(", out);
+                fputs(".len)) })", out);
             }
-            emit_c_expr(c, e->u.slice.lo);
-            fputs(")) })", out);
             break;
         }
         case EXPR_STRUCT_LIT:
