@@ -379,6 +379,18 @@ static const char *extract_root_var(Expr *e) {
     return NULL;
 }
 
+static bool type_contains_borrow(const Type *t) {
+    if (!t) return false;
+    if (t->kind == TY_REF || t->kind == TY_SLICE) return true;
+    if (t->kind == TY_ARRAY) return type_contains_borrow(t->elem);
+    if (t->kind == TY_STRUCT) {
+        for (size_t i = 0; i < t->field_count; i++) {
+            if (type_contains_borrow(t->fields[i].type)) return true;
+        }
+    }
+    return false;
+}
+
 /* Returns the local/parameter that owns the storage referenced by an expression.
  * This deliberately follows only safe reference/slice-bearing expressions. */
 static const char *expr_borrowed_root(Sema *s, Expr *e, bool *is_mut) {
@@ -397,7 +409,8 @@ static const char *expr_borrowed_root(Sema *s, Expr *e, bool *is_mut) {
                 if (is_mut) *is_mut = v->borrow_is_mut;
                 return v->borrowed_from;
             }
-            if (v->type && (v->type->kind == TY_REF || v->type->kind == TY_SLICE)) {
+            if (v->type && (v->type->kind == TY_REF || v->type->kind == TY_SLICE ||
+                            (v->type->kind == TY_STRUCT && type_contains_borrow(v->type)))) {
                 return v->name;
             }
             return NULL;
@@ -407,16 +420,17 @@ static const char *expr_borrowed_root(Sema *s, Expr *e, bool *is_mut) {
             return root ? root : expr_borrowed_root(s, e->u.slice.arr, is_mut);
         }
         case EXPR_FIELD: {
+            if (!type_contains_borrow(e->type)) return NULL;
             const char *root = extract_root_var(e->u.field.obj);
             VarSym *v = root ? lookup_var(s, root) : NULL;
             if (v && v->borrowed_from) {
                 if (is_mut) *is_mut = v->borrow_is_mut;
                 return v->borrowed_from;
             }
-            return expr_borrowed_root(s, e->u.field.obj, is_mut);
+            return root ? root : expr_borrowed_root(s, e->u.field.obj, is_mut);
         }
         case EXPR_INDEX:
-            return expr_borrowed_root(s, e->u.index.arr, is_mut);
+            return type_contains_borrow(e->type) ? expr_borrowed_root(s, e->u.index.arr, is_mut) : NULL;
         case EXPR_STRUCT_LIT:
             for (size_t i = 0; i < e->u.struct_lit.field_count; i++) {
                 const char *root = expr_borrowed_root(s, e->u.struct_lit.fields[i].val, is_mut);
@@ -657,9 +671,17 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                                     "argument %zu to '%s': expected '%s', got '%s'",
                                     i + 1, fname, type_to_str(sig->param_types[i]), type_to_str(at));
                     }
-                    if (strcmp(fname, "free_bytes") == 0 && at->kind == TY_PTR &&
-                        !at->is_own && s->unsafe_depth == 0) {
-                        worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; deallocating a raw pointer requires unsafe");
+                    if (strcmp(fname, "free_bytes") == 0 && at->kind == TY_PTR && !at->is_own &&
+                        s->unsafe_depth == 0) {
+                        const char *owner_name = arg->kind == EXPR_FIELD ? extract_root_var(arg) : NULL;
+                        VarSym *owner = owner_name ? lookup_var(s, owner_name) : NULL;
+                        bool field_of_owned_value = owner && owner->type &&
+                            owner->type->kind == TY_REF && owner->type->elem && owner->type->elem->is_own;
+                        if (!field_of_owned_value) {
+                            worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; deallocating a raw pointer requires unsafe");
+                        } else {
+                            mark_moved(s, owner, arg->loc);
+                        }
                     }
                     bool bm = false;
                     const char *root = expr_borrowed_root(s, arg, &bm);
