@@ -17,4 +17,7 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 - Add a cross-backend NaN comparison regression test.
 - Make the experimental AArch64 backend select signed or unsigned division, remainder, shifts, and ordered comparisons from operand types; add short-circuit logical operators.
 - Make the experimental WebAssembly backend select signed or unsigned integer operations, widen comparison results to the language's i64 boolean representation, and preserve short-circuit behavior.
-- Add generated-code assertions for unsigned arithmetic, comparisons, and logical operators. These checks validate emitted text, not native ARM64 execution or WebAssembly runtime behavior.
+- Add generated-code assertions for unsigned arithmetic, comparisons, and logical operators.
+- Normalize i64-backed boolean conditions before emitting WebAssembly `if` instructions.
+- Keep ARM64 locals anchored to a stable frame pointer while expression temporaries use the stack, and use an encodable prologue/epilogue frame sequence.
+- Add a dedicated CI job that assembles emitted AArch64 and validates WAT with WABT; passing this job verifies target syntax and module validation, not full target runtime semantics.
