@@ -93,6 +93,7 @@ The alloc_bytes intrinsic returns an owned mutable byte pointer. Passing that po
 - A mutable borrow is exclusive with all other active borrows of the same tracked root.
 - Direct mutation while a tracked borrow is active is rejected.
 - Passing two mutable borrows of the same tracked root to one call is rejected.
+- Reborrows through dereference chains are traced back to the tracked original owner. The current lexical checker conservatively rejects overlapping mutable reborrows while the parent borrow remains active; valid NLL reborrow patterns may therefore be rejected.
 
 The current checker is primarily lexical and conservative. It is not a complete Non-Lexical Lifetime (NLL) implementation. Borrow tracking through nested aggregates, pointer arithmetic, unions, and arbitrary unsafe code is incomplete.
 
