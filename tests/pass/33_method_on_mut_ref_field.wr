@@ -16,8 +16,10 @@ impl Inner {
 
 fn main() -> i64 {
     let mut outer = Outer { inner: Inner { value: 4 } };
-    let reference = &mut outer;
-    reference.inner.bump();
+    {
+        let reference = &mut outer;
+        reference.inner.bump();
+    }
     if outer.inner.value == 5 {
         return 0;
     }
