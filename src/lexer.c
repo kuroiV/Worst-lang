@@ -276,7 +276,7 @@ TokenList lex_source(const char *filename, const char *src) {
                     parse_base = 16;
                 }
                 value = strtoull(digits, &end, parse_base);
-                if (end == digits || *end != '\\0') {
+                if (end == digits || *end != '\0') {
                     errno = EINVAL;
                 }
                 /* Keep the full u64 bit-pattern: the language uses these values
