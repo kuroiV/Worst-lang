@@ -487,7 +487,7 @@ print("\\n=== 8a. Experimental Backend Codegen Semantics ===")
 backend_fixture = "tests/pass/48_backend_integer_semantics.wr"
 for backend, suffix, expected in [
     ("wasm", "wat", ["i64.div_u", "i64.rem_u", "i64.shr_u", "i64.lt_u",
-                     "i64.extend_i32_u", "(if (result i64)"]),
+                     "i64.extend_i32_u", "(if (result i64)", "(if (i64.ne "]),
     ("arm64", "s", ["udiv x0", "msub x0", "lsr x0", "cset x0, lo",
                     "b.eq .Larm", "b.ne .Larm"]),
 ]:
