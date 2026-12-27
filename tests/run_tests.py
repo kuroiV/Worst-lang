@@ -149,7 +149,8 @@ for label, literal in invalid_numeric_literals:
         os.unlink(numeric_path)
 
 valid_numeric_literals = [
-    ("decimal_separator", "1_000", "i64"), ("hex_separator", "0xCA_FE", "i64"),
+    ("decimal_separator", "1_000", "i64"), ("decimal_leading_zero", "08", "i64"),
+    ("hex_separator", "0xCA_FE", "i64"),
     ("binary_separator", "0b1010_0101", "i64"), ("float_separator", "1.2_5", "f64"),
     ("exponent_separator", "1e1_2", "f64"),
 ]
