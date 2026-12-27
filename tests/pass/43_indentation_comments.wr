@@ -1,6 +1,7 @@
 fn main() -> i64: // function body
     // a full-line comment
     let url = "https://example.com/a//b" // slashes inside strings are not comments
+    let marker = "/* not a block comment */"
     let answer = 42 // inline comment
     if answer == 42: // nested block
         return 0
