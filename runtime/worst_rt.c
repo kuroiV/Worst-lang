@@ -265,13 +265,12 @@ int64_t worst_par_sum_i64(const int64_t *ptr, size_t len, int64_t nthreads) {
     if (nt > len) nt = len;
     pthread_t threads[64];
     WorstSumTask tasks[64];
-    size_t chunk = (len + nt - 1) / nt;
+    size_t chunk = len / nt + (len % nt != 0);
     size_t spawned = 0;
     for (size_t t = 0; t < nt; t++) {
         size_t s = t * chunk;
         if (s >= len) break;
-        size_t e = s + chunk;
-        if (e > len) e = len;
+        size_t e = chunk > len - s ? len : s + chunk;
         tasks[spawned].ptr = ptr;
         tasks[spawned].start = s;
         tasks[spawned].end = e;
@@ -324,7 +323,7 @@ static void *worst_gemm_worker(void *arg) {
 }
 
 void worst_par_matmul_f64(const double *a, const double *b, double *c, size_t n, int64_t nthreads) {
-    if (!a || !b || !c || n == 0) return;
+    if (!a || !b || !c || n == 0 || n > SIZE_MAX / n) return;
     if (nthreads <= 1 || n < 64) {
         WorstGemmTask t = { a, b, c, n, 0, n };
         worst_gemm_worker(&t);
@@ -335,13 +334,12 @@ void worst_par_matmul_f64(const double *a, const double *b, double *c, size_t n,
     if (nt > n) nt = n;
     pthread_t threads[64];
     WorstGemmTask tasks[64];
-    size_t chunk = (n + nt - 1) / nt;
+    size_t chunk = n / nt + (n % nt != 0);
     size_t spawned = 0;
     for (size_t t = 0; t < nt; t++) {
         size_t s = t * chunk;
         if (s >= n) break;
-        size_t e = s + chunk;
-        if (e > n) e = n;
+        size_t e = chunk > n - s ? n : s + chunk;
         tasks[spawned] = (WorstGemmTask){ a, b, c, n, s, e };
         if (pthread_create(&threads[spawned], NULL, worst_gemm_worker, &tasks[spawned]) != 0) {
             worst_gemm_worker(&tasks[spawned]);
