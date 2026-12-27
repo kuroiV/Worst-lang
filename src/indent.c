@@ -37,7 +37,8 @@ static void putsb(Buffer *b, const char *s) { putn(b, s, strlen(s)); }
 static char *mask_block_comments(const char *src, int *unterminated,
                                  SrcLoc *comment_loc) {
     char *clean = xstrdup(src);
-    int quote = 0, escaped = 0, line_comment = 0, depth = 0;
+    int quote = 0, escaped = 0, line_comment = 0;
+    size_t depth = 0;
     int line = 1, col = 1;
     *unterminated = 0;
     *comment_loc = (SrcLoc){NULL, 1, 1};
