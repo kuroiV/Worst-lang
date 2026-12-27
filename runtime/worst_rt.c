@@ -323,7 +323,7 @@ static void *worst_gemm_worker(void *arg) {
 }
 
 void worst_par_matmul_f64(const double *a, const double *b, double *c, size_t n, int64_t nthreads) {
-    if (!a || !b || !c || n == 0 || n > SIZE_MAX / n) return;
+    if (!a || !b || !c || n == 0 || n > (size_t)PTRDIFF_MAX / sizeof(double) / n) return;
     if (nthreads <= 1 || n < 64) {
         WorstGemmTask t = { a, b, c, n, 0, n };
         worst_gemm_worker(&t);
