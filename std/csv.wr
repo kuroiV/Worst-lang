@@ -9,10 +9,21 @@ own struct CsvBuf {
 
 impl CsvBuf {
     fn ensure(self: &mut CsvBuf, extra: usize) -> void {
+        let max_value: usize = (0 as usize) - (1 as usize);
+        if extra > max_value - self.len {
+            panic("CsvBuf length overflow");
+        }
         let need: usize = self.len + extra;
         if need <= self.cap { return; }
         let mut ncap: usize = self.cap * (2 as usize);
-        if ncap < need { ncap = need + (64 as usize); }
+        if ncap < self.cap { ncap = need; }
+        if ncap < need {
+            if need > max_value - (64 as usize) {
+                ncap = need;
+            } else {
+                ncap = need + (64 as usize);
+            }
+        }
         let nd: *mut u8 = alloc_bytes(ncap);
         unsafe {
             for i in 0..(self.len as i64) {

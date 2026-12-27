@@ -192,6 +192,43 @@ try:
 finally:
     os.unlink(align_path)
 
+print("\n=== 6c. Standard-library overflow guards ===")
+overflow_cases = [
+    ("arena_size_overflow",
+     "module main; import mem; fn main() -> i64 { let mut a = arena_new(16 as usize); a.alloc((0 as usize) - (1 as usize)); return 0; }",
+     "Arena allocation size overflow"),
+    ("json_length_overflow",
+     "module main; import json; fn main() -> i64 { let mut b = json_buf_new(); b.len = (0 as usize) - (1 as usize); b.push_byte(1 as u8); return 0; }",
+     "JsonBuf length overflow"),
+    ("csv_length_overflow",
+     "module main; import csv; fn main() -> i64 { let mut b = csv_buf_new(); b.len = (0 as usize) - (1 as usize); b.push_byte(1 as u8); return 0; }",
+     "CsvBuf length overflow"),
+    ("vec_capacity_overflow",
+     "module main; import vec; fn main() -> i64 { let mut v = vec_i64_new(8 as usize); v.cap = (0 as usize) - (1 as usize); v.len = v.cap; v.push(1); return 0; }",
+     "VecI64 capacity overflow"),
+    ("strbuf_capacity_overflow",
+     "module main; import string; fn main() -> i64 { let mut b = strbuf_new(8 as usize); b.cap = (0 as usize) - (1 as usize); b.len = b.cap; b.push_byte(1 as u8); return 0; }",
+     "StrBuf capacity overflow"),
+]
+for case_name, case_source, expected_message in overflow_cases:
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(case_source)
+        case_path = tf.name
+    try:
+        case_results = {}
+        for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+            res = subprocess.run([WORST, "run", case_path, f"--backend={backend}"],
+                                 capture_output=True, text=True, timeout=10)
+            case_results[backend] = (res.stdout, res.returncode)
+            if res.returncode != 0 and expected_message in res.stderr:
+                ok(f"{case_name} [{backend}]")
+            else:
+                fail(f"{case_name} [{backend}]", f"rc={res.returncode} stderr={res.stderr}")
+        if len(case_results) == 2 and case_results["x86_64"] != case_results["c"]:
+            fail(f"{case_name} [differential]", f"x86_64={case_results['x86_64']!r} vs c={case_results['c']!r}")
+    finally:
+        os.unlink(case_path)
+
 # Non-zero process status is part of backend conformance, not just stdout.
 status_src = "module main; fn main() -> i64 { println_i64(42); return 7; }"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:

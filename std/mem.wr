@@ -8,8 +8,12 @@ own struct Arena {
 
 impl Arena {
     pub fn alloc(self: &mut Arena, size: usize) -> *mut u8 {
+        let max_value: usize = (0 as usize) - (1 as usize);
+        if size > max_value - (7 as usize) {
+            panic("Arena allocation size overflow");
+        }
         let aligned: usize = (size + (7 as usize)) & (~(7 as usize));
-        if self.offset + aligned > self.cap {
+        if self.offset > self.cap || aligned > (self.cap - self.offset) {
             panic("Arena out of memory");
         }
         let cur: usize = self.offset;

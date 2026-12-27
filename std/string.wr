@@ -9,6 +9,10 @@ own struct StrBuf {
 impl StrBuf {
     pub fn push_byte(self: &mut StrBuf, b: u8) -> void {
         if self.len >= self.cap {
+            let max_value: usize = (0 as usize) - (1 as usize);
+            if self.cap > max_value / (2 as usize) {
+                panic("StrBuf capacity overflow");
+            }
             let mut new_cap: usize = self.cap * (2 as usize);
             if self.cap == (0 as usize) { new_cap = 16 as usize; }
             let new_buf: *mut u8 = alloc_bytes(new_cap);
