@@ -17,8 +17,8 @@ An implemented feature is not a claim of complete soundness across every target.
 - Line comments begin with //; block comments use /* ... */ and may nest.
 - Integer literals support decimal, hexadecimal (0x), and binary (0b) forms. Underscores may separate digits but may not lead, trail, or repeat.
 - Floating-point literals support decimal fractions and exponents.
-- String and character literals support newline, carriage-return, tab, quote, backslash, and NUL escapes. Unknown escapes are compile-time errors. The NUL escape is lexed, but embedded-NUL preservation in string values is **[EXPERIMENTAL]** because the current AST stores string data as NUL-terminated text; do not use it to represent bytes after a NUL.
-- Character literals represent byte values. Full Unicode scalar-value character semantics are [PLANNED].
+- String and character literals support newline, carriage-return, tab, quote, backslash, and NUL escapes. Unknown or incomplete escapes are compile-time errors. Raw line breaks are not allowed inside character literals, and an empty character literal is invalid. The NUL escape is lexed, but embedded-NUL preservation in string values is **[EXPERIMENTAL]** because the current AST stores string data as NUL-terminated text; do not use it to represent bytes after a NUL.
+- Character literals contain exactly one byte and represent byte values. Full Unicode scalar-value character semantics are [PLANNED].
 
 Malformed numeric separators, invalid digits, numeric overflow beyond the supported literal range, and invalid characters following a number are diagnosed.
 
