@@ -23,6 +23,23 @@ make
 - `worst target` — Display target support matrix
 - `worst doctor` — Inspect host toolchain
 
+## Indentation blocks (experimental)
+
+Indentation-delimited blocks are accepted alongside the existing brace syntax. Use spaces (not tabs); statements inside a block must align consistently. Line and inline `//` comments are supported.
+
+```worst
+fn add(a: i64, b: i64) -> i64:
+    return a + b
+
+fn main() -> i64:
+    let answer = add(20, 22)
+    if answer == 42:
+        return 0
+    return 1
+```
+
+The indentation form is currently normalized into the existing parser grammar. It is not yet a separate lexer/parser mode; advanced multiline expressions and mixed indentation/brace layouts should use the established brace syntax.
+
 ## Documentation
 - [Language Specification](docs/SPEC.md)
 - [Memory Model & Adversarial Audit](docs/MEMORY_MODEL.md)
