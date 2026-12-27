@@ -1,0 +1,23 @@
+module main;
+
+struct Inner {
+    value: i64,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+fn main() -> i64 {
+    let mut target = Outer { inner: Inner { value: 1 } };
+    let source = Outer { inner: Inner { value: 42 } };
+    target.inner = source.inner;
+    if target.inner.value != 42 {
+        return 1;
+    }
+    target = source;
+    if target.inner.value == 42 {
+        return 0;
+    }
+    return 2;
+}
