@@ -92,6 +92,7 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "23_reinitialize_from_moved_value.wr": "use of moved value 'ptr'",
             "24_duplicate_mut_reborrow.wr": "cannot borrow 'value' as mutable more than once",
             "25_duplicate_mut_reborrow_call.wr": "cannot pass overlapping mutable borrows of 'value'",
+            "26_method_receiver_argument_alias.wr": "method receiver and argument create overlapping borrows of 'counter'",
         }
         expected_hint = hint_by_test.get(os.path.basename(path))
         if expected_hint and expected_hint not in res.stderr:
