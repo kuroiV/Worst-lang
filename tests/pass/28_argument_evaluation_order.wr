@@ -1,0 +1,21 @@
+module main;
+
+fn first() -> i64 {
+    print_i64(1);
+    return 10;
+}
+
+fn second() -> i64 {
+    print_i64(2);
+    return 20;
+}
+
+fn combine(a: i64, b: i64) -> i64 {
+    return a + b;
+}
+
+fn main() -> i64 {
+    let result: i64 = combine(first(), second());
+    println_i64(result);
+    return 0;
+}
