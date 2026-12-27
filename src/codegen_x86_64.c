@@ -648,11 +648,13 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                     case TOK_MINUS: fprintf(c->out, "    subsd xmm0, xmm1\n"); break;
                     case TOK_STAR:  fprintf(c->out, "    mulsd xmm0, xmm1\n"); break;
                     case TOK_SLASH: fprintf(c->out, "    divsd xmm0, xmm1\n"); break;
-                    case TOK_LT:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setb al\n    movzx rax, al\n"); break;
-                    case TOK_LE:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setbe al\n    movzx rax, al\n"); break;
+                    /* UCOMISD sets ZF/PF/CF for unordered NaN comparisons.
+                     * Ordered predicates must explicitly exclude PF (unordered). */
+                    case TOK_LT:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setb al\n    setnp dl\n    and al, dl\n    movzx rax, al\n"); break;
+                    case TOK_LE:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setbe al\n    setnp dl\n    and al, dl\n    movzx rax, al\n"); break;
                     case TOK_GT:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    seta al\n    movzx rax, al\n"); break;
                     case TOK_GE:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setae al\n    movzx rax, al\n"); break;
-                    case TOK_EQEQ:  fprintf(c->out, "    ucomisd xmm0, xmm1\n    sete al\n    movzx rax, al\n"); break;
+                    case TOK_EQEQ:  fprintf(c->out, "    ucomisd xmm0, xmm1\n    sete al\n    setnp dl\n    and al, dl\n    movzx rax, al\n"); break;
                     case TOK_NEQ:   fprintf(c->out, "    ucomisd xmm0, xmm1\n    setne al\n    movzx rax, al\n"); break;
                     default: break;
                 }
