@@ -88,6 +88,7 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "14_double_free_bytes.wr": "ownership was transferred earlier",
             "20_deep_statement_nesting.wr": "maximum statement nesting depth exceeded",
             "21_deep_type_nesting.wr": "maximum type nesting depth exceeded",
+            "22_deep_unary_nesting.wr": "maximum unary nesting depth exceeded",
         }
         expected_hint = hint_by_test.get(os.path.basename(path))
         if expected_hint and expected_hint not in res.stderr:
