@@ -69,3 +69,8 @@ Replacing a reference held by a local binding validates the new loan before rele
 ## 9. Moving borrowed owners
 
 A tracked value cannot be moved while any shared or mutable borrow of its storage remains active. Ownership transfer is rejected without changing the source state. This applies to owned pointers and owned aggregates tracked by the semantic analyzer; raw-pointer aliases and unsafe/foreign code remain outside the checker guarantee. Regression coverage is in tests/fail/40_move_while_borrowed.wr.
+
+
+## 10. Checked aggregate layout arithmetic
+
+Array type and literal sizes, struct field offsets and final padding, and enum payload layouts are checked before size arithmetic. Layout overflow produces a source-located semantic error instead of wrapping size_t calculations and emitting an undersized object layout. This is a compiler layout guarantee, not a runtime bounds or allocator guarantee. Regression coverage is in tests/fail/41_array_type_size_overflow.wr.
