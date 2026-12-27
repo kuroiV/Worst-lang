@@ -33,8 +33,11 @@ make
 ## Developer tooling (0.2.0-dev)
 
 - `make test` — run compiler, safety, fuzz, bootstrap, and LSP tests.
-- `make check` — syntax-check Python tooling.
+- `make check` — syntax-check Python tooling, including the mutation fuzzer.
+- `make fuzz FUZZ_SECONDS=60` — run deterministic frontend/backend mutation fuzzing for the requested duration.
 - `make install` — install `worst` and the standard library (override `PREFIX`).
 - `make uninstall` — remove the installed binary and standard library.
+
+A 24-hour ASan/UBSan fuzz campaign is available under GitHub Actions → **WORST 24-hour fuzz campaign** → **Run workflow**. It runs four sequential segments and preserves any crash corpus as an artifact.
 
 The LSP supports cross-open-document definition, references, and rename. See `CHANGELOG_0.2.0_DEV.md` for verified changes and explicit limitations.

@@ -71,6 +71,8 @@ jobs:
         run: make clean all check
       - name: Run conformance, safety, differential, fuzz and LSP tests
         run: make test
+      - name: Run 20-second mutation fuzz smoke
+        run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 44 --artifact-dir /tmp/worst-fuzz-arm64
       - name: Verify clean target
         run: |
           make clean

@@ -21,3 +21,14 @@ A local make / make test invocation could not be performed in the editing enviro
 ## Release gate reminder
 
 A passing CI run is evidence for the cases executed, not a proof of safety. Version 1.0 still requires both-backend conformance, no known open safety/miscompile bugs, 24-hour fuzzing without crashes, and a clean first-program installation path.
+
+## Phase 2 implementation status (current)
+
+- [x] Expanded SPEC with integer widths, unsigned wrap, signed-overflow limits, call evaluation order, ownership, borrowing, unsafe, and target status.
+- [x] Differential checks compare exact stdout and process exit status; a dedicated non-zero-exit regression and bounds-panic comparison are included.
+- [x] CI matrix covers GCC, Clang, GCC ASan/UBSan, Clang ASan/UBSan, and the Linux ARM64 C backend.
+- [x] Existing 300 mutated-input frontend smoke tests plus 80 code-generation build mutations.
+- [x] Added a repeatable duration-based ASan/UBSan stress fuzzer and short CI smoke runs.
+- [x] Key ownership, borrow, lifetime, and unsafe diagnostics now include actionable guidance; negative tests assert source:line:column locations and selected suggestions.
+- [ ] The full sequential 24-hour fuzz campaign has **not yet been run**. It is manually launchable from GitHub Actions as described in README.
+- [ ] Continue auditing runtime and standard-library behavior, especially unsafe boundaries, concurrency, and target-specific ABI assumptions.
