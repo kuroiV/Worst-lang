@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "worst_rt.h"
 #include <math.h>
@@ -395,7 +396,14 @@ int64_t worst_tcp_connect_loopback(int64_t port) {
 
 int64_t worst_net_send(int64_t fd, const uint8_t *buf, size_t len) {
     if (fd < 0 || fd > INT_MAX || (len > 0 && !buf) || len > (size_t)SSIZE_MAX) return -1;
-    ssize_t n = send((int)fd, buf, len, 0);
+    int flags = 0;
+#ifdef MSG_NOSIGNAL
+    flags |= MSG_NOSIGNAL;
+#elif defined(SO_NOSIGPIPE)
+    int one = 1;
+    (void)setsockopt((int)fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    ssize_t n = send((int)fd, buf, len, flags);
     return (int64_t)n;
 }
 
