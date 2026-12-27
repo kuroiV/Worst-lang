@@ -1,5 +1,5 @@
 module main;
 fn main() -> i64 {
-    let value: str = "bad\\q";
+    let value: str = "bad\q";
     return 0;
 }
