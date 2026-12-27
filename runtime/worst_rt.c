@@ -229,14 +229,21 @@ typedef struct {
     const int64_t *ptr;
     size_t start;
     size_t end;
-    int64_t partial;
+    uint64_t partial;
 } WorstSumTask;
+
+/* Reinterpret a modulo-2^64 sum as the corresponding two's-complement i64. */
+static int64_t worst_i64_from_bits(uint64_t bits) {
+    int64_t value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
 
 static void *worst_sum_worker(void *arg) {
     WorstSumTask *t = (WorstSumTask *)arg;
-    int64_t acc = 0;
+    uint64_t acc = 0;
     for (size_t i = t->start; i < t->end; i++) {
-        acc += t->ptr[i];
+        acc += (uint64_t)t->ptr[i];
     }
     t->partial = acc;
     return NULL;
@@ -249,9 +256,9 @@ uint64_t worst_thread_id(void) {
 int64_t worst_par_sum_i64(const int64_t *ptr, size_t len, int64_t nthreads) {
     if (!ptr || len == 0) return 0;
     if (nthreads <= 1 || len < 1024) {
-        int64_t acc = 0;
-        for (size_t i = 0; i < len; i++) acc += ptr[i];
-        return acc;
+        uint64_t acc = 0;
+        for (size_t i = 0; i < len; i++) acc += (uint64_t)ptr[i];
+        return worst_i64_from_bits(acc);
     }
     if (nthreads > 64) nthreads = 64;
     size_t nt = (size_t)nthreads;
@@ -275,12 +282,12 @@ int64_t worst_par_sum_i64(const int64_t *ptr, size_t len, int64_t nthreads) {
         }
         spawned++;
     }
-    int64_t total = 0;
+    uint64_t total = 0;
     for (size_t t = 0; t < spawned; t++) {
         if (threads[t]) pthread_join(threads[t], NULL);
         total += tasks[t].partial;
     }
-    return total;
+    return worst_i64_from_bits(total);
 }
 
 typedef struct {
