@@ -519,6 +519,17 @@ else:
          f"rc={invalid_doc.returncode} stdout={invalid_doc.stdout!r} stderr={invalid_doc.stderr!r}")
 
 
+invalid_comment = "tests/fail/32_indentation_unterminated_block_comment.wr"
+for command in ("check", "fmt", "doc"):
+    res = subprocess.run([WORST, command, invalid_comment],
+                         capture_output=True, text=True, timeout=10)
+    if res.returncode != 0 and "unterminated block comment" in res.stderr:
+        ok(f"{command} rejects unterminated indentation block comment")
+    else:
+        fail(f"{command} rejects unterminated indentation block comment",
+             f"rc={res.returncode} stdout={res.stdout!r} stderr={res.stderr!r}")
+
+
 print("\n=== 9. Security Regression Tests ===")
 marker = os.path.join(tempfile.gettempdir(), "worst_cmd_inj_marker")
 if os.path.exists(marker):
