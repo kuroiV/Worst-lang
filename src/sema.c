@@ -374,6 +374,7 @@ static const char *extract_root_var(Expr *e) {
         if (e->kind == EXPR_IDENT) return e->u.ident.name;
         if (e->kind == EXPR_FIELD) e = e->u.field.obj;
         else if (e->kind == EXPR_INDEX) e = e->u.index.arr;
+        else if (e->kind == EXPR_CAST) e = e->u.cast.expr;
         else break;
     }
     return NULL;
@@ -673,13 +674,19 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                     }
                     if (strcmp(fname, "free_bytes") == 0 && at->kind == TY_PTR && !at->is_own &&
                         s->unsafe_depth == 0) {
-                        const char *owner_name = arg->kind == EXPR_FIELD ? extract_root_var(arg) : NULL;
+                        const char *owner_name = extract_root_var(arg);
                         VarSym *owner = owner_name ? lookup_var(s, owner_name) : NULL;
+                        bool owned_pointer = owner && owner->type && owner->type->kind == TY_PTR && owner->type->is_own;
                         bool field_of_owned_value = owner && owner->type &&
                             owner->type->kind == TY_REF && owner->type->elem && owner->type->elem->is_own;
-                        if (!field_of_owned_value) {
+                        if (!owned_pointer && !field_of_owned_value) {
                             worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; deallocating a raw pointer requires unsafe");
-                        } else {
+                        }
+                    }
+                    if (strcmp(fname, "free_bytes") == 0 && arg->kind != EXPR_IDENT) {
+                        const char *owner_name = extract_root_var(arg);
+                        VarSym *owner = owner_name ? lookup_var(s, owner_name) : NULL;
+                        if (owner && owner->type && owner->type->kind == TY_PTR && owner->type->is_own) {
                             mark_moved(s, owner, arg->loc);
                         }
                     }
