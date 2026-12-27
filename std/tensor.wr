@@ -1,17 +1,34 @@
 module tensor;
 
-// Minimal CPU 2D Tensor operations (row-major f64 buffers)
+// Minimal CPU 2D Tensor operations (row-major f64 buffers).
+// Keep element counts within signed loop-index and pointer-offset limits.
+fn checked_tensor_len(n: usize) -> i64 {
+    if n > 1152921504606846975 as usize {
+        panic("tensor dimension exceeds supported i64 index range");
+    }
+    return n as i64;
+}
+
+fn checked_tensor_dims(rows: usize, cols: usize) -> void {
+    let max_elems: usize = 1152921504606846975 as usize;
+    if rows > max_elems || cols > max_elems ||
+       (cols > (0 as usize) && rows > max_elems / cols) {
+        panic("tensor element count exceeds supported i64 index range");
+    }
+}
 
 pub fn tensor_fill(out: *mut f64, n: usize, val: f64) -> void {
+    let len: i64 = checked_tensor_len(n);
     if n > (0 as usize) && (out as usize) == (0 as usize) { panic("tensor_fill received a null output pointer"); }
     unsafe {
-        for i in 0..(n as i64) {
+        for i in 0..len {
             out[i] = val;
         }
     }
 }
 
 pub fn tensor_add_broadcast_row(x: *f64, row_bias: *f64, out: *mut f64, rows: usize, cols: usize) -> void {
+    checked_tensor_dims(rows, cols);
     if rows > (0 as usize) && cols > (0 as usize) &&
        ((x as usize) == (0 as usize) || (row_bias as usize) == (0 as usize) || (out as usize) == (0 as usize)) {
         panic("tensor_add_broadcast_row received a null buffer pointer");
@@ -29,6 +46,7 @@ pub fn tensor_add_broadcast_row(x: *f64, row_bias: *f64, out: *mut f64, rows: us
 }
 
 pub fn tensor_transpose(x: *f64, out: *mut f64, rows: usize, cols: usize) -> void {
+    checked_tensor_dims(rows, cols);
     if rows > (0 as usize) && cols > (0 as usize) &&
        ((x as usize) == (0 as usize) || (out as usize) == (0 as usize)) {
         panic("tensor_transpose received a null buffer pointer");
@@ -45,21 +63,23 @@ pub fn tensor_transpose(x: *f64, out: *mut f64, rows: usize, cols: usize) -> voi
 }
 
 pub fn tensor_scale(x: *f64, out: *mut f64, n: usize, s: f64) -> void {
+    let len: i64 = checked_tensor_len(n);
     if n > (0 as usize) && ((x as usize) == (0 as usize) || (out as usize) == (0 as usize)) {
         panic("tensor_scale received a null buffer pointer");
     }
     unsafe {
-        for i in 0..(n as i64) {
+        for i in 0..len {
             out[i] = x[i] * s;
         }
     }
 }
 
 pub fn tensor_sum(x: *f64, n: usize) -> f64 {
+    let len: i64 = checked_tensor_len(n);
     if n > (0 as usize) && (x as usize) == (0 as usize) { panic("tensor_sum received a null input pointer"); }
     let mut acc: f64 = 0.0;
     unsafe {
-        for i in 0..(n as i64) {
+        for i in 0..len {
             acc = acc + x[i];
         }
     }
