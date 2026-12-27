@@ -1,0 +1,13 @@
+fn main() -> i64:
+    /* A multiline block comment must not affect indentation.
+       Braces and fake syntax inside it are ignored:
+       {
+           if false:
+               return 99
+       }
+       /* Nested comments are supported. */
+    */
+    let answer = 42 /* trailing block comment */
+    if answer == 42:
+        return 0
+    return 1
