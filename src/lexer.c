@@ -368,21 +368,23 @@ TokenList lex_source(const char *filename, const char *src) {
                     worst_error(loc, "incomplete character escape");
                     malformed = 1;
                 }
-                switch (*p) {
-                    case 'n': ch = '\n'; break;
-                    case 'r': ch = '\r'; break;
-                    case 't': ch = '\t'; break;
-                    case '\\': ch = '\\'; break;
-                    case '\'': ch = '\''; break;
-                    case '0': ch = '\0'; break;
-                    default:
-                        worst_error((SrcLoc){filename, line, col},
-                                    "unknown character escape '\\%c'", *p);
-                        ch = *p;
-                        break;
+                if (!malformed) {
+                    switch (*p) {
+                        case 'n': ch = '\n'; break;
+                        case 'r': ch = '\r'; break;
+                        case 't': ch = '\t'; break;
+                        case '\\': ch = '\\'; break;
+                        case '\'': ch = '\''; break;
+                        case '0': ch = '\0'; break;
+                        default:
+                            worst_error((SrcLoc){filename, line, col},
+                                        "unknown character escape '\\%c'", *p);
+                            ch = *p;
+                            break;
+                    }
+                    p++;
+                    col++;
                 }
-                p++;
-                col++;
             } else if (*p && *p != '\'') {
                 ch = *p++;
                 col++;
