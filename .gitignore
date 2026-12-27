@@ -1,0 +1,21 @@
+# Build outputs
+/worst
+/src/*.o
+/a.out
+/*.bin
+/*.elf
+/*.wat
+/*.s
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -1,13 +1,30 @@
 name: WORST CI
+
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    name: Build and test (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Build with warnings as errors
         run: make clean all check
       - name: Run conformance, safety, fuzz and LSP tests
         run: make test
+      - name: Verify clean target
+        run: |
+          make clean
+          test ! -e worst
