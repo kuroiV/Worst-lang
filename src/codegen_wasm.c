@@ -190,9 +190,9 @@ static void emit_wasm_stmt(FILE *f, const Stmt *st, int ind) {
             break;
         case STMT_IF:
             emit_wasm_indent(f, ind);
-            fputs("(if ", f);
+            fputs("(if (i64.ne ", f);
             emit_wasm_expr(f, st->u.ifs.cond);
-            fputc('\n', f);
+            fputs(" (i64.const 0))\n", f);
             emit_wasm_indent(f, ind + 1);
             fputs("(then\n", f);
             emit_wasm_stmt(f, st->u.ifs.then_br, ind + 2);
