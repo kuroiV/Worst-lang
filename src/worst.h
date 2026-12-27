@@ -365,6 +365,7 @@ typedef struct {
     char *bind_name; /* optional */
     bool is_wildcard;
     int tag_val;
+    Type *bind_type; /* resolved enum payload type for pattern bindings */
     Stmt *body;
 } MatchArm;
 
