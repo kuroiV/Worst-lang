@@ -1,0 +1,11 @@
+module main;
+
+fn main() -> i64 {
+    let mut a: i64 = 1;
+    let mut b: i64 = 2;
+    let mut saved: &i64 = &a;
+    let mut exclusive: &mut i64 = &mut b;
+    saved = exclusive;
+    let again: &mut i64 = &mut a;
+    return 0;
+}
