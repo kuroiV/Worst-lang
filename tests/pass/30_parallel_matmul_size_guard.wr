@@ -1,0 +1,9 @@
+module main;
+import thread;
+
+fn main() -> i64 {
+    // n*n fits in size_t on 64-bit, but n*n*sizeof(f64) does not.
+    // The runtime must reject the dimensions before dereferencing these sentinels.
+    parallel_matmul_f64(1 as *f64, 1 as *f64, 1 as *mut f64, 2147483648 as usize, 2);
+    return 0;
+}
