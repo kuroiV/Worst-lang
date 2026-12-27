@@ -294,6 +294,34 @@ for case_name, case_source, expected_message in overflow_cases:
     finally:
         os.unlink(case_path)
 
+print("\\n=== 6d. Runtime POSIX socket failure handling ===")
+repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+runtime_test_src = os.path.join(os.path.dirname(__file__), "runtime_net_sigpipe.c")
+runtime_test_bin = os.path.join(tempfile.gettempdir(), "worst_runtime_net_sigpipe_test")
+runtime_cc = os.environ.get("WORST_CC", "cc")
+runtime_compile = subprocess.run(
+    [runtime_cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+     "-I", os.path.join(repo_root, "runtime"),
+     runtime_test_src, os.path.join(repo_root, "runtime", "worst_rt.c"),
+     "-pthread", "-lm", "-o", runtime_test_bin],
+    capture_output=True, text=True, timeout=60)
+if runtime_compile.returncode != 0:
+    fail("runtime_net_sigpipe_compile", runtime_compile.stderr)
+else:
+    runtime_result = subprocess.run([runtime_test_bin], capture_output=True, text=True, timeout=5)
+    if runtime_result.returncode == 0:
+        ok("runtime_net_send_closed_peer_returns_error")
+    elif runtime_result.returncode < 0:
+        fail("runtime_net_send_closed_peer_returns_error",
+             f"terminated by signal {-runtime_result.returncode}")
+    else:
+        fail("runtime_net_send_closed_peer_returns_error",
+             f"rc={runtime_result.returncode} stderr={runtime_result.stderr}")
+    try:
+        os.unlink(runtime_test_bin)
+    except OSError:
+        pass
+
 # Non-zero process status is part of backend conformance, not just stdout.
 status_src = "module main; fn main() -> i64 { println_i64(42); return 7; }"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
