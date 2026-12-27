@@ -222,8 +222,8 @@ finally:
 
 print("\n=== 6d. Slice range validation ===")
 for label, bounds, expected in [
-    ("slice_start_after_end", "2:1", "slice start exceeds end"),
-    ("slice_end_out_of_bounds", "1:4", "slice end out of bounds"),
+    ("slice_start_after_end", "2..1", "slice start exceeds end"),
+    ("slice_end_out_of_bounds", "1..4", "slice end out of bounds"),
 ]:
     source = f"module main; fn main() -> i64 {{ let arr: [3]i64 = [1, 2, 3]; let s = arr[{bounds}]; return s.len as i64; }}"
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
