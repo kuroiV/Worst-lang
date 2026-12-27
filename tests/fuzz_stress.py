@@ -94,8 +94,13 @@ def main():
     if args.duration_seconds <= 0 or args.timeout_seconds <= 0 or args.build_every <= 0:
         parser.error("duration, timeout, and build interval must be positive")
 
+    # Seed mutations from conformance tests plus real library and bootstrap
+    # modules so parser/sema fuzzing reaches larger, production-shaped inputs.
     corpus_paths = sorted(glob.glob(str(ROOT / "tests" / "pass" / "*.wr")))
     corpus_paths += sorted(glob.glob(str(ROOT / "tests" / "fail" / "*.wr")))
+    corpus_paths += sorted(glob.glob(str(ROOT / "std" / "*.wr")))
+    corpus_paths += sorted(glob.glob(str(ROOT / "bootstrap" / "*.wr")))
+    corpus_paths += sorted(glob.glob(str(ROOT / "examples" / "**" / "*.wr"), recursive=True))
     corpus = []
     for path in corpus_paths:
         try:
@@ -121,7 +126,7 @@ def main():
         backends = ["x86_64", "c"]
 
     print(f"WORST fuzz start seed={args.seed} duration={args.duration_seconds}s "
-          f"seeds={len(corpus)} backends={','.join(backends)}", flush=True)
+          f"seeds={len(corpus)} (tests/std/bootstrap/examples) backends={','.join(backends)}", flush=True)
     try:
         while time.monotonic() < deadline:
             iterations += 1
