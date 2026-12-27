@@ -2,6 +2,23 @@ module main;
 import thread;
 
 fn main() -> i64 {
+    let a: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    let b: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    let out: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    unsafe {
+        a[0] = 1.0; a[1] = 2.0; a[2] = 3.0; a[3] = 4.0;
+        b[0] = 5.0; b[1] = 6.0; b[2] = 7.0; b[3] = 8.0;
+    }
+    parallel_matmul_f64(a as *f64, b as *f64, out, 2 as usize, 1);
+    unsafe {
+        if out[0] != 19.0 || out[1] != 22.0 || out[2] != 43.0 || out[3] != 50.0 {
+            return 1;
+        }
+    }
+    free_bytes(a as *mut u8);
+    free_bytes(b as *mut u8);
+    free_bytes(out as *mut u8);
+
     // n*n fits in size_t on 64-bit, but n*n*sizeof(f64) does not.
     // The runtime must reject the dimensions before dereferencing these sentinels.
     parallel_matmul_f64(1 as *f64, 1 as *f64, 1 as *mut f64, 2147483648 as usize, 2);
