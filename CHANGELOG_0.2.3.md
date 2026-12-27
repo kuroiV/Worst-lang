@@ -15,3 +15,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 - Require boolean operands for logical `&&` and `||` and numeric operands for ordered comparisons.
 - Fix x86-64 IEEE-754 comparisons so unordered NaN values produce false for ordered predicates and equality, and true for inequality.
 - Add a cross-backend NaN comparison regression test.
+- Make the experimental AArch64 backend select signed or unsigned division, remainder, shifts, and ordered comparisons from operand types; add short-circuit logical operators.
+- Make the experimental WebAssembly backend select signed or unsigned integer operations, widen comparison results to the language's i64 boolean representation, and preserve short-circuit behavior.
+- Add generated-code assertions for unsigned arithmetic, comparisons, and logical operators. These checks validate emitted text, not native ARM64 execution or WebAssembly runtime behavior.
