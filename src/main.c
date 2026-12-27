@@ -324,8 +324,12 @@ static int compile_file(const char *argv0, const char *input_path, const char *o
 
     char tmp_src[540];
     int rc = 1;
-    char *argv_cc[20];
+    char *argv_cc[24];
     int ai = 0;
+    const char *cc = getenv("WORST_CC");
+    if (!cc || !*cc) cc = "gcc";
+    const char *sanitize_env = getenv("WORST_SANITIZE");
+    int sanitize_generated = sanitize_env && strcmp(sanitize_env, "1") == 0;
 
     if (strcmp(backend, "x86_64") == 0) {
         snprintf(tmp_src, sizeof(tmp_src), "%s/out.s", tdir);
@@ -334,12 +338,16 @@ static int compile_file(const char *argv0, const char *input_path, const char *o
             rmdir(tdir);
             return 1;
         }
-        argv_cc[ai++] = "gcc";
+        argv_cc[ai++] = (char *)cc;
         if (release) {
             argv_cc[ai++] = "-O2";
             argv_cc[ai++] = "-s";
         } else {
             argv_cc[ai++] = "-g";
+        }
+        if (sanitize_generated) {
+            argv_cc[ai++] = "-fsanitize=address,undefined";
+            argv_cc[ai++] = "-fno-omit-frame-pointer";
         }
         argv_cc[ai++] = "-pthread";
         argv_cc[ai++] = rt_inc;
@@ -356,7 +364,7 @@ static int compile_file(const char *argv0, const char *input_path, const char *o
             rmdir(tdir);
             return 1;
         }
-        argv_cc[ai++] = "gcc";
+        argv_cc[ai++] = (char *)cc;
         argv_cc[ai++] = "-std=c11";
         if (release) {
             argv_cc[ai++] = "-O3";
@@ -366,6 +374,10 @@ static int compile_file(const char *argv0, const char *input_path, const char *o
         } else {
             argv_cc[ai++] = "-O0";
             argv_cc[ai++] = "-g";
+        }
+        if (sanitize_generated) {
+            argv_cc[ai++] = "-fsanitize=address,undefined";
+            argv_cc[ai++] = "-fno-omit-frame-pointer";
         }
         argv_cc[ai++] = "-pthread";
         argv_cc[ai++] = rt_inc;
@@ -562,12 +574,14 @@ static int cmd_doctor(void) {
 #else
     printf("Host OS/Arch: unknown\n");
 #endif
-    char *v_gcc[] = {"gcc", "--version", NULL};
+    const char *cc = getenv("WORST_CC");
+    if (!cc || !*cc) cc = "gcc";
+    char *v_cc[]  = {(char *)cc, "--version", NULL};
     char *v_as[]  = {"as",  "--version", NULL};
     char *v_ld[]  = {"ld",  "--version", NULL};
-    printf("Checking gcc: ");
+    printf("Checking C compiler (%s): ", cc);
     fflush(stdout);
-    if (print_first_line_of_cmd(v_gcc) != 0) printf("MISSING\n");
+    if (print_first_line_of_cmd(v_cc) != 0) printf("MISSING\n");
     printf("Checking as:  ");
     fflush(stdout);
     if (print_first_line_of_cmd(v_as) != 0) printf("MISSING\n");

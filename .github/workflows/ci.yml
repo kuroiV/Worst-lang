@@ -26,8 +26,12 @@ jobs:
       - name: Build with warnings as errors
         run: make clean all check CC=${{ matrix.compiler }}
       - name: Run conformance, safety, differential, fuzz and LSP tests
+        env:
+          WORST_CC: ${{ matrix.compiler }}
         run: make test
       - name: Run 20-second mutation fuzz smoke
+        env:
+          WORST_CC: ${{ matrix.compiler }}
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 42 --artifact-dir /tmp/worst-fuzz-smoke
 
   sanitizers:
@@ -54,11 +58,15 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: ${{ matrix.compiler }}
+          WORST_SANITIZE: "1"
         run: make test
       - name: Run instrumented 20-second mutation fuzz smoke
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: ${{ matrix.compiler }}
+          WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 43 --artifact-dir /tmp/worst-fuzz-asan
 
   arm64-c-backend:
@@ -70,8 +78,12 @@ jobs:
       - name: Build with warnings as errors
         run: make clean all check
       - name: Run conformance, safety, differential, fuzz and LSP tests
+        env:
+          WORST_CC: gcc
         run: make test
       - name: Run 20-second mutation fuzz smoke
+        env:
+          WORST_CC: gcc
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 44 --artifact-dir /tmp/worst-fuzz-arm64
       - name: Verify clean target
         run: |

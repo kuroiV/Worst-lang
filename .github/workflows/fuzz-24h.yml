@@ -22,6 +22,8 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: gcc
+          WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261227 --artifact-dir fuzz-artifacts/segment-1
       - name: Upload failure corpus
         if: always()
@@ -47,6 +49,8 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: gcc
+          WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261228 --artifact-dir fuzz-artifacts/segment-2
       - name: Upload failure corpus
         if: always()
@@ -72,6 +76,8 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: gcc
+          WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261229 --artifact-dir fuzz-artifacts/segment-3
       - name: Upload failure corpus
         if: always()
@@ -97,6 +103,8 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: gcc
+          WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261230 --artifact-dir fuzz-artifacts/segment-4
       - name: Upload failure corpus
         if: always()
