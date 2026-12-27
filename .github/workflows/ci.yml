@@ -110,3 +110,25 @@ jobs:
         run: |
           make clean
           test ! -e worst
+
+  experimental-backend-validation:
+    name: Validate experimental ARM64 and WASM output
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install target validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wabt binutils-aarch64-linux-gnu
+      - name: Build WORST
+        run: make clean all
+      - name: Validate generated WebAssembly module
+        run: |
+          ./worst build tests/pass/48_backend_integer_semantics.wr --backend=wasm -o /tmp/worst_backend_semantics.wat
+          wat2wasm /tmp/worst_backend_semantics.wat -o /tmp/worst_backend_semantics.wasm
+          wasm-validate /tmp/worst_backend_semantics.wasm
+      - name: Assemble generated AArch64 source
+        run: |
+          ./worst build tests/pass/48_backend_integer_semantics.wr --backend=arm64 -o /tmp/worst_backend_semantics.s
+          aarch64-linux-gnu-as /tmp/worst_backend_semantics.s -o /tmp/worst_backend_semantics.o
