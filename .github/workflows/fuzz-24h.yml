@@ -1,0 +1,107 @@
+name: WORST 24-hour fuzz campaign
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz-1:
+    name: Fuzz segment 1 of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ASan and UBSan compiler
+        run: |
+          make clean
+          make all CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make check CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run fuzz segment
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261227 --artifact-dir fuzz-artifacts/segment-1
+      - name: Upload failure corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-segment-1
+          path: fuzz-artifacts/segment-1/
+          if-no-files-found: ignore
+
+  fuzz-2:
+    name: Fuzz segment 2 of 4
+    needs: fuzz-1
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ASan and UBSan compiler
+        run: |
+          make clean
+          make all CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make check CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run fuzz segment
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261228 --artifact-dir fuzz-artifacts/segment-2
+      - name: Upload failure corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-segment-2
+          path: fuzz-artifacts/segment-2/
+          if-no-files-found: ignore
+
+  fuzz-3:
+    name: Fuzz segment 3 of 4
+    needs: fuzz-2
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ASan and UBSan compiler
+        run: |
+          make clean
+          make all CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make check CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run fuzz segment
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261229 --artifact-dir fuzz-artifacts/segment-3
+      - name: Upload failure corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-segment-3
+          path: fuzz-artifacts/segment-3/
+          if-no-files-found: ignore
+
+  fuzz-4:
+    name: Fuzz segment 4 of 4
+    needs: fuzz-3
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ASan and UBSan compiler
+        run: |
+          make clean
+          make all CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+          make check CC=gcc CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run fuzz segment
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: python3 tests/fuzz_stress.py --duration-seconds 21500 --seed 20261230 --artifact-dir fuzz-artifacts/segment-4
+      - name: Upload failure corpus
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-segment-4
+          path: fuzz-artifacts/segment-4/
+          if-no-files-found: ignore

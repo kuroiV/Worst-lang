@@ -15,8 +15,12 @@ test: $(TARGET)
 bench: $(TARGET)
 	python3 benchmarks/run_benchmarks.py
 
+FUZZ_SECONDS ?= 60
+fuzz: $(TARGET)
+	python3 tests/fuzz_stress.py --duration-seconds $(FUZZ_SECONDS)
+
 check: $(TARGET)
-	python3 -m py_compile tools/worst_lsp.py tests/run_tests.py benchmarks/run_benchmarks.py
+	python3 -m py_compile tools/worst_lsp.py tests/run_tests.py tests/fuzz_stress.py benchmarks/run_benchmarks.py
 
 install: $(TARGET)
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/worst/std"
@@ -32,4 +36,4 @@ PREFIX ?= /usr/local
 clean:
 	rm -f $(TARGET) src/*.o a.out worst_fs_test.bin
 
-.PHONY: all test bench check install uninstall clean
+.PHONY: all test bench fuzz check install uninstall clean
