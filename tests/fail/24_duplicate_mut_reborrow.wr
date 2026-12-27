@@ -1,0 +1,11 @@
+module main;
+
+fn main() -> i64 {
+    let mut value: i64 = 0;
+    let first = &mut value;
+    let second = &mut *first;
+    let third = &mut *first;
+    *second = 1;
+    *third = 2;
+    return 0;
+}
