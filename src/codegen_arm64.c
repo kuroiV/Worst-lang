@@ -27,6 +27,12 @@ static int arm_slot(ArmCG *c, const char *name) {
     return off;
 }
 
+static bool arm_type_is_unsigned(const Type *t) {
+    if (!t) return false;
+    return t->kind == TY_U8 || t->kind == TY_U16 || t->kind == TY_U32 ||
+           t->kind == TY_U64 || t->kind == TY_USIZE;
+}
+
 static void emit_arm_expr(ArmCG *c, const Expr *e) {
     if (!e) {
         fprintf(c->out, "    mov x0, #0\n");
@@ -51,28 +57,47 @@ static void emit_arm_expr(ArmCG *c, const Expr *e) {
             emit_arm_expr(c, e->u.unary.rhs);
             if (e->u.unary.op == TOK_MINUS) fprintf(c->out, "    neg x0, x0\n");
             break;
-        case EXPR_BINARY:
+        case EXPR_BINARY: {
+            TokenKind op = e->u.binary.op;
+            bool uns = arm_type_is_unsigned(e->u.binary.lhs ? e->u.binary.lhs->type : NULL);
+            if (op == TOK_ANDAND || op == TOK_OROR) {
+                int short_lbl = c->lbl++;
+                int done_lbl = c->lbl++;
+                emit_arm_expr(c, e->u.binary.lhs);
+                fprintf(c->out, "    cmp x0, #0\n    %s .Larm%d\n",
+                        op == TOK_ANDAND ? "b.eq" : "b.ne", short_lbl);
+                emit_arm_expr(c, e->u.binary.rhs);
+                fprintf(c->out, "    cmp x0, #0\n    cset x0, ne\n    b .Larm%d\n.Larm%d:\n    mov x0, #%d\n.Larm%d:\n",
+                        done_lbl, short_lbl, op == TOK_OROR ? 1 : 0, done_lbl);
+                break;
+            }
             emit_arm_expr(c, e->u.binary.lhs);
             fprintf(c->out, "    str x0, [sp, #-16]!\n");
             emit_arm_expr(c, e->u.binary.rhs);
             fprintf(c->out, "    mov x1, x0\n    ldr x0, [sp], #16\n");
-            switch (e->u.binary.op) {
+            switch (op) {
                 case TOK_PLUS: fprintf(c->out, "    add x0, x0, x1\n"); break;
                 case TOK_MINUS: fprintf(c->out, "    sub x0, x0, x1\n"); break;
                 case TOK_STAR: fprintf(c->out, "    mul x0, x0, x1\n"); break;
-                case TOK_SLASH: fprintf(c->out, "    sdiv x0, x0, x1\n"); break;
+                case TOK_SLASH: fprintf(c->out, "    %s x0, x0, x1\n", uns ? "udiv" : "sdiv"); break;
+                case TOK_PERCENT:
+                    fprintf(c->out, "    %s x2, x0, x1\n    msub x0, x2, x1, x0\n", uns ? "udiv" : "sdiv");
+                    break;
                 case TOK_AMP: fprintf(c->out, "    and x0, x0, x1\n"); break;
                 case TOK_PIPE: fprintf(c->out, "    orr x0, x0, x1\n"); break;
                 case TOK_CARET: fprintf(c->out, "    eor x0, x0, x1\n"); break;
+                case TOK_SHL: fprintf(c->out, "    lsl x0, x0, x1\n"); break;
+                case TOK_SHR: fprintf(c->out, "    %s x0, x0, x1\n", uns ? "lsr" : "asr"); break;
                 case TOK_EQEQ: fprintf(c->out, "    cmp x0, x1\n    cset x0, eq\n"); break;
                 case TOK_NEQ: fprintf(c->out, "    cmp x0, x1\n    cset x0, ne\n"); break;
-                case TOK_LT: fprintf(c->out, "    cmp x0, x1\n    cset x0, lt\n"); break;
-                case TOK_LE: fprintf(c->out, "    cmp x0, x1\n    cset x0, le\n"); break;
-                case TOK_GT: fprintf(c->out, "    cmp x0, x1\n    cset x0, gt\n"); break;
-                case TOK_GE: fprintf(c->out, "    cmp x0, x1\n    cset x0, ge\n"); break;
+                case TOK_LT: fprintf(c->out, "    cmp x0, x1\n    cset x0, %s\n", uns ? "lo" : "lt"); break;
+                case TOK_LE: fprintf(c->out, "    cmp x0, x1\n    cset x0, %s\n", uns ? "ls" : "le"); break;
+                case TOK_GT: fprintf(c->out, "    cmp x0, x1\n    cset x0, %s\n", uns ? "hi" : "gt"); break;
+                case TOK_GE: fprintf(c->out, "    cmp x0, x1\n    cset x0, %s\n", uns ? "hs" : "ge"); break;
                 default: break;
             }
             break;
+        }
         case EXPR_CALL: {
             size_t n = e->u.call.arg_count;
             if (n > 8) n = 8;
