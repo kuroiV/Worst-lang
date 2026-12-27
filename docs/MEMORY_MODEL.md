@@ -79,3 +79,8 @@ Array type and literal sizes, struct field offsets and final padding, and enum p
 ## 11. Slice range validation
 
 Every checked slice operation validates both endpoints: the start must not exceed the end, and the end must not exceed the source length. The runtime computes the resulting length only after validation, preventing size_t underflow for reversed ranges. Raw-pointer slices remain the responsibility of unsafe code.
+
+
+## 12. Validate before C slice pointer arithmetic
+
+The C backend constructs slices through `worst_slice_make`: it validates endpoint ordering and bounds, checks the element-offset multiplication, and only then forms the resulting pointer. This avoids evaluating potentially invalid pointer arithmetic as a separate compound-literal initializer before the bounds check. The guarantee applies to checked array/slice values; raw pointers remain unsafe.
