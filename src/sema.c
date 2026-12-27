@@ -225,6 +225,7 @@ typedef struct {
     int scope_depth;
     int loop_depth;
     int unsafe_depth;
+    bool checking_place;
     Type *cur_ret_type;
 } Sema;
 
@@ -526,6 +527,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             if (v->own_state == OWN_MOVED) {
                 worst_error(e->loc, "use of moved value '%s'; ownership was transferred earlier, so use the new owner or create a new value", v->name);
             }
+            if (!s->checking_place && v->mut_borrows > 0) {
+                worst_error(e->loc, "cannot read '%s' while it is mutably borrowed; access it through the active mutable reference instead", v->name);
+            }
             e->type = v->type;
             e->is_lvalue = !v->is_const;
             e->is_mut_lvalue = v->is_mut;
@@ -534,7 +538,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
         case EXPR_UNARY: {
             if (e->u.unary.op == TOK_AMP || e->u.unary.op == TOK_KW_MUT) {
                 bool is_mut = (e->u.unary.op == TOK_KW_MUT);
+                s->checking_place = true;
                 Type *rt = check_expr(s, e->u.unary.rhs, NULL);
+                s->checking_place = false;
                 if (!e->u.unary.rhs->is_lvalue) {
                     worst_error(e->loc, "cannot take reference of rvalue");
                 }
@@ -615,7 +621,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             return e->type;
         }
         case EXPR_ASSIGN: {
+            s->checking_place = true;
             Type *lt = check_expr(s, e->u.assign.lhs, NULL);
+            s->checking_place = false;
             if (!e->u.assign.lhs->is_lvalue || !e->u.assign.lhs->is_mut_lvalue) {
                 worst_error(e->loc, "cannot assign to immutable expression; declare the binding with let mut if mutation is intended");
             }
@@ -736,7 +744,9 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
             return e->type;
         }
         case EXPR_METHOD_CALL: {
+            s->checking_place = true;
             Type *rt = check_expr(s, e->u.mcall.recv, NULL);
+            s->checking_place = false;
             Type *base = (rt->kind == TY_REF || rt->kind == TY_PTR) ? rt->elem : rt;
             if (base->kind != TY_STRUCT || !base->name) {
                 worst_error(e->loc, "method call on non-struct type '%s'", type_to_str(rt));
