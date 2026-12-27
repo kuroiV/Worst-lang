@@ -379,6 +379,97 @@ static const char *extract_root_var(Expr *e) {
     return NULL;
 }
 
+/* Returns the local/parameter that owns the storage referenced by an expression.
+ * This deliberately follows only safe reference/slice-bearing expressions. */
+static const char *expr_borrowed_root(Sema *s, Expr *e, bool *is_mut) {
+    if (!e) return NULL;
+    switch (e->kind) {
+        case EXPR_UNARY:
+            if (e->u.unary.op == TOK_AMP || e->u.unary.op == TOK_KW_MUT) {
+                if (is_mut) *is_mut = e->u.unary.op == TOK_KW_MUT;
+                return extract_root_var(e->u.unary.rhs);
+            }
+            return expr_borrowed_root(s, e->u.unary.rhs, is_mut);
+        case EXPR_IDENT: {
+            VarSym *v = lookup_var(s, e->u.ident.name);
+            if (!v) return NULL;
+            if (v->borrowed_from) {
+                if (is_mut) *is_mut = v->borrow_is_mut;
+                return v->borrowed_from;
+            }
+            if (v->type && (v->type->kind == TY_REF || v->type->kind == TY_SLICE)) {
+                return v->name;
+            }
+            return NULL;
+        }
+        case EXPR_SLICE: {
+            const char *root = extract_root_var(e->u.slice.arr);
+            return root ? root : expr_borrowed_root(s, e->u.slice.arr, is_mut);
+        }
+        case EXPR_FIELD: {
+            const char *root = extract_root_var(e->u.field.obj);
+            VarSym *v = root ? lookup_var(s, root) : NULL;
+            if (v && v->borrowed_from) {
+                if (is_mut) *is_mut = v->borrow_is_mut;
+                return v->borrowed_from;
+            }
+            return expr_borrowed_root(s, e->u.field.obj, is_mut);
+        }
+        case EXPR_INDEX:
+            return expr_borrowed_root(s, e->u.index.arr, is_mut);
+        case EXPR_STRUCT_LIT:
+            for (size_t i = 0; i < e->u.struct_lit.field_count; i++) {
+                const char *root = expr_borrowed_root(s, e->u.struct_lit.fields[i].val, is_mut);
+                if (root) return root;
+            }
+            return NULL;
+        case EXPR_ARRAY_LIT:
+            for (size_t i = 0; i < e->u.array_lit.elem_count; i++) {
+                const char *root = expr_borrowed_root(s, e->u.array_lit.elems[i], is_mut);
+                if (root) return root;
+            }
+            return NULL;
+        case EXPR_ASSIGN:
+            return expr_borrowed_root(s, e->u.assign.rhs, is_mut);
+        default:
+            return NULL;
+    }
+}
+
+static void set_var_borrow(Sema *s, VarSym *dest, const char *root, bool is_mut, SrcLoc loc) {
+    if (!dest || !root) return;
+    VarSym *target = lookup_var(s, root);
+    if (!target) return;
+    if (dest->scope_depth < target->scope_depth) {
+        worst_error(loc, "cannot store reference to shorter-lived local '%s' in '%s'", root, dest->name);
+        return;
+    }
+    if (dest->borrowed_from && strcmp(dest->borrowed_from, root) == 0 &&
+        dest->borrow_is_mut == is_mut) return;
+    if (dest->borrowed_from) {
+        VarSym *old = lookup_var(s, dest->borrowed_from);
+        if (old) {
+            if (dest->borrow_is_mut && old->mut_borrows > 0) old->mut_borrows--;
+            if (!dest->borrow_is_mut && old->shared_borrows > 0) old->shared_borrows--;
+        }
+    }
+    if (is_mut) {
+        if (target->shared_borrows > 0 || target->mut_borrows > 0) {
+            worst_error(loc, "cannot borrow '%s' as mutable more than once or while immutably borrowed", root);
+            return;
+        }
+        target->mut_borrows++;
+    } else {
+        if (target->mut_borrows > 0) {
+            worst_error(loc, "cannot borrow '%s' as immutable because it is already mutably borrowed", root);
+            return;
+        }
+        target->shared_borrows++;
+    }
+    dest->borrowed_from = xstrdup(root);
+    dest->borrow_is_mut = is_mut;
+}
+
 static Type *check_expr(Sema *s, Expr *e, Type *hint) {
     if (!e) return type_prim(TY_VOID);
     switch (e->kind) {
@@ -511,6 +602,21 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 }
             }
             Type *rt = check_expr(s, e->u.assign.rhs, lt);
+            if (root && e->u.assign.lhs->kind != EXPR_IDENT) {
+                bool borrow_mut = false;
+                const char *borrow_root = expr_borrowed_root(s, e->u.assign.rhs, &borrow_mut);
+                if (borrow_root) {
+                    VarSym *dest = lookup_var(s, root);
+                    if (dest) set_var_borrow(s, dest, borrow_root, borrow_mut, e->loc);
+                }
+            } else if (root && e->u.assign.lhs->kind == EXPR_IDENT) {
+                bool borrow_mut = false;
+                const char *borrow_root = expr_borrowed_root(s, e->u.assign.rhs, &borrow_mut);
+                if (borrow_root) {
+                    VarSym *dest = lookup_var(s, root);
+                    if (dest) set_var_borrow(s, dest, borrow_root, borrow_mut, e->loc);
+                }
+            }
             if (!types_compatible(lt, rt)) {
                 worst_error(e->loc, "assignment type mismatch: expected '%s', got '%s'",
                             type_to_str(lt), type_to_str(rt));
@@ -541,18 +647,41 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 worst_error(e->loc, "function '%s' expects %zu arguments, got %zu",
                             fname, sig->param_count, e->u.call.arg_count);
             } else {
+                const char **borrow_roots = xcalloc(e->u.call.arg_count, sizeof(char *));
+                bool *borrow_mut = xcalloc(e->u.call.arg_count, sizeof(bool));
                 for (size_t i = 0; i < e->u.call.arg_count; i++) {
-                    Type *at = check_expr(s, e->u.call.args[i], sig->param_types[i]);
+                    Expr *arg = e->u.call.args[i];
+                    Type *at = check_expr(s, arg, sig->param_types[i]);
                     if (!types_compatible(sig->param_types[i], at)) {
-                        worst_error(e->u.call.args[i]->loc,
+                        worst_error(arg->loc,
                                     "argument %zu to '%s': expected '%s', got '%s'",
                                     i + 1, fname, type_to_str(sig->param_types[i]), type_to_str(at));
                     }
-                    if (!type_is_copy(at) && e->u.call.args[i]->kind == EXPR_IDENT) {
-                        VarSym *mv = lookup_var(s, e->u.call.args[i]->u.ident.name);
+                    if (strcmp(fname, "free_bytes") == 0 && at->kind == TY_PTR &&
+                        !at->is_own && s->unsafe_depth == 0) {
+                        worst_error(arg->loc, "free_bytes requires an owned alloc_bytes pointer; deallocating a raw pointer requires unsafe");
+                    }
+                    bool bm = false;
+                    const char *root = expr_borrowed_root(s, arg, &bm);
+                    if (root && arg->kind == EXPR_UNARY &&
+                        (arg->u.unary.op == TOK_AMP || arg->u.unary.op == TOK_KW_MUT)) {
+                        for (size_t j = 0; j < i; j++) {
+                            if (borrow_roots[j] && strcmp(borrow_roots[j], root) == 0 &&
+                                (bm || borrow_mut[j])) {
+                                worst_error(arg->loc, "cannot pass overlapping mutable borrows of '%s' to the same call", root);
+                                break;
+                            }
+                        }
+                        borrow_roots[i] = root;
+                        borrow_mut[i] = bm;
+                    }
+                    if (!type_is_copy(at) && arg->kind == EXPR_IDENT) {
+                        VarSym *mv = lookup_var(s, arg->u.ident.name);
                         if (mv) mark_moved(s, mv, e->loc);
                     }
                 }
+                free(borrow_roots);
+                free(borrow_mut);
             }
             e->type = sig->ret_type;
             return e->type;
@@ -786,6 +915,7 @@ static void check_stmt(Sema *s, Stmt *st) {
             Type *hint = st->u.let.ts ? resolve_ts(s, st->u.let.ts) : NULL;
             Type *it = check_expr(s, st->u.let.init, hint);
             Type *final_t = hint ? hint : it;
+            if (hint && it && it->is_own && final_t) final_t->is_own = true;
             if (hint && !types_compatible(hint, it)) {
                 worst_error(st->loc, "let binding '%s': expected '%s', got '%s'",
                             st->u.let.name, type_to_str(hint), type_to_str(it));
@@ -797,21 +927,9 @@ static void check_stmt(Sema *s, Stmt *st) {
             }
             st->u.let.resolved_type = final_t;
             VarSym *nv = push_var(s, st->u.let.name, final_t, st->u.let.is_mut, false);
-            /* Track active borrow if initialized with &x or &mut x */
-            if (st->u.let.init && st->u.let.init->kind == EXPR_UNARY &&
-                (st->u.let.init->u.unary.op == TOK_AMP || st->u.let.init->u.unary.op == TOK_KW_MUT)) {
-                const char *root = extract_root_var(st->u.let.init->u.unary.rhs);
-                if (root) {
-                    VarSym *target = lookup_var(s, root);
-                    if (target) {
-                        bool bm = (st->u.let.init->u.unary.op == TOK_KW_MUT);
-                        if (bm) target->mut_borrows++;
-                        else target->shared_borrows++;
-                        nv->borrowed_from = xstrdup(root);
-                        nv->borrow_is_mut = bm;
-                    }
-                }
-            }
+            bool borrow_mut = false;
+            const char *borrow_root = expr_borrowed_root(s, st->u.let.init, &borrow_mut);
+            if (borrow_root) set_var_borrow(s, nv, borrow_root, borrow_mut, st->loc);
             break;
         }
         case STMT_EXPR:
@@ -824,23 +942,13 @@ static void check_stmt(Sema *s, Stmt *st) {
                     worst_error(st->loc, "return type mismatch: expected '%s', got '%s'",
                                 type_to_str(s->cur_ret_type), type_to_str(rt));
                 }
-                /* Lifetime escape check: cannot return &local or &mut local */
-                if (rt->kind == TY_REF && st->u.ret.expr->kind == EXPR_UNARY &&
-                    (st->u.ret.expr->u.unary.op == TOK_AMP || st->u.ret.expr->u.unary.op == TOK_KW_MUT)) {
-                    const char *root = extract_root_var(st->u.ret.expr->u.unary.rhs);
-                    if (root) {
-                        VarSym *rv = lookup_var(s, root);
-                        if (rv && rv->scope_depth >= 1) {
-                            worst_error(st->loc, "cannot return reference to local variable '%s' (dangling reference)", root);
-                        }
-                    }
-                } else if (rt->kind == TY_REF && st->u.ret.expr->kind == EXPR_IDENT) {
-                    VarSym *rv = lookup_var(s, st->u.ret.expr->u.ident.name);
-                    if (rv && rv->borrowed_from) {
-                        VarSym *target = lookup_var(s, rv->borrowed_from);
-                        if (target && target->scope_depth >= 1) {
-                            worst_error(st->loc, "cannot return reference '%s' to local variable '%s' (dangling reference)", rv->name, rv->borrowed_from);
-                        }
+                /* Reject returning references, slices, or aggregates that still point into locals. */
+                bool borrow_mut = false;
+                const char *borrow_root = expr_borrowed_root(s, st->u.ret.expr, &borrow_mut);
+                if (borrow_root) {
+                    VarSym *target = lookup_var(s, borrow_root);
+                    if (target && target->scope_depth >= 2) {
+                        worst_error(st->loc, "cannot return value borrowing local variable '%s' (dangling reference or slice)", borrow_root);
                     }
                 }
             } else if (s->cur_ret_type && s->cur_ret_type->kind != TY_VOID) {
@@ -924,7 +1032,9 @@ bool sema_analyze(Program *prog) {
     register_builtin_fn(&s, "println_i64", type_prim(TY_VOID), 1, type_prim(TY_I64));
     register_builtin_fn(&s, "print_f64", type_prim(TY_VOID), 1, type_prim(TY_F64));
     register_builtin_fn(&s, "println_f64", type_prim(TY_VOID), 1, type_prim(TY_F64));
-    register_builtin_fn(&s, "alloc_bytes", type_ptr(type_prim(TY_U8), true), 1, type_prim(TY_USIZE));
+    Type *owned_bytes_ptr = type_ptr(type_prim(TY_U8), true);
+    owned_bytes_ptr->is_own = true;
+    register_builtin_fn(&s, "alloc_bytes", owned_bytes_ptr, 1, type_prim(TY_USIZE));
     register_builtin_fn(&s, "free_bytes", type_prim(TY_VOID), 1, type_ptr(type_prim(TY_U8), true));
     register_builtin_fn(&s, "panic", type_prim(TY_VOID), 1, type_prim(TY_STR));
     register_builtin_fn(&s, "clock_ns", type_prim(TY_U64), 0);
