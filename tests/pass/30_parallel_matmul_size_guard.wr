@@ -19,6 +19,30 @@ fn main() -> i64 {
     free_bytes(b as *mut u8);
     free_bytes(out as *mut u8);
 
+    // Exercise the actual worker-thread branch (n >= 64).
+    let ma: *mut f64 = alloc_bytes(32768 as usize) as *mut f64;
+    let mb: *mut f64 = alloc_bytes(32768 as usize) as *mut f64;
+    let mc: *mut f64 = alloc_bytes(32768 as usize) as *mut f64;
+    unsafe {
+        for i in 0..64 {
+            for j in 0..64 {
+                if i == j { ma[i * 64 + j] = 1.0; }
+                else { ma[i * 64 + j] = 0.0; }
+                mb[i * 64 + j] = (i + j) as f64;
+            }
+        }
+    }
+    parallel_matmul_f64(ma as *f64, mb as *f64, mc, 64 as usize, 4);
+    unsafe {
+        if mc[0] != 0.0 || mc[1] != 1.0 || mc[63] != 63.0 ||
+           mc[64] != 1.0 || mc[4095] != 126.0 {
+            return 2;
+        }
+    }
+    free_bytes(ma as *mut u8);
+    free_bytes(mb as *mut u8);
+    free_bytes(mc as *mut u8);
+
     // n*n fits in size_t on 64-bit, but n*n*sizeof(f64) does not.
     // The runtime must reject the dimensions before dereferencing these sentinels.
     parallel_matmul_f64(1 as *f64, 1 as *f64, 1 as *mut f64, 2147483648 as usize, 2);
