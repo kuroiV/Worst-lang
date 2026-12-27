@@ -1014,6 +1014,9 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                 emit_expr(c, fi->val);
                 if (ft && (ft->kind == TY_STRUCT || ft->kind == TY_ARRAY || ft->kind == TY_ENUM)) {
                     emit_memcpy_to_rbp(c, off + (int)foff, fsz);
+                } else if (ft && (ft->kind == TY_STR || ft->kind == TY_SLICE)) {
+                    fprintf(c->out, "    mov QWORD PTR [rbp %d], rax\n", off + (int)foff);
+                    fprintf(c->out, "    mov QWORD PTR [rbp %d], rdx\n", off + (int)foff + 8);
                 } else {
                     fprintf(c->out, "    lea rcx, [rbp %d]\n", off + (int)foff);
                     emit_store_sized(c, fsz, type_is_float(ft));
