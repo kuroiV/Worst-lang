@@ -87,6 +87,8 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "11_inner_scope_borrow_assignment.wr": "keep the borrow within",
             "13_duplicate_mut_borrow_call.wr": "pass one mutable borrow",
             "14_double_free_bytes.wr": "ownership was transferred earlier",
+            "16_unterminated_block_comment.wr": "unterminated block comment",
+            "32_indentation_unterminated_block_comment.wr": "unterminated block comment",
             "20_deep_statement_nesting.wr": "maximum statement nesting depth exceeded",
             "21_deep_type_nesting.wr": "maximum type nesting depth exceeded",
             "22_deep_unary_nesting.wr": "maximum unary nesting depth exceeded",
