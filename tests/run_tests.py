@@ -519,6 +519,18 @@ for args, marker in [
         fail(f"indentation block-comments {args[0]}",
              f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
 
+prefix_comment_fixture = "tests/pass/46_indentation_comment_prefix.wr"
+for args, marker in [
+    (["check", prefix_comment_fixture], None),
+    (["fmt", prefix_comment_fixture], "{"),
+]:
+    res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
+    if res.returncode == 0 and (marker is None or marker in res.stdout):
+        ok(f"indentation block-comment prefixes {args[0]}")
+    else:
+        fail(f"indentation block-comment prefixes {args[0]}",
+             f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+
 
 invalid_doc = subprocess.run([WORST, "doc", "tests/fail/31_indentation_empty_block_dedent.wr"],
                              capture_output=True, text=True, timeout=10)
