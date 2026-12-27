@@ -217,7 +217,7 @@ fn classify(value: i64) -> i64:
         return 1
 ```
 
-The current pass recognizes function, conditional, loop, and `unsafe` block headers. It supports nested blocks and line/block comments, rejects tabs and empty blocks, and normalizes input into the existing brace grammar. `worst fmt` emits brace syntax. Keep complex multiline expressions and mixed indentation/brace layouts in brace form.
+The current pass recognizes function, conditional, loop, and `unsafe` block headers. It supports nested blocks, `//` comments, standalone `/* ... */` comment lines, and block comments trailing block headers. It rejects tabs and empty blocks, then normalizes input into the existing brace grammar. A block comment placed before code on the same physical line (for example, `/* note */ let value = 1`) is not supported in indentation mode yet. `worst fmt` emits brace syntax. Keep complex multiline expressions and mixed indentation/brace layouts in brace form.
 
 ## Test, fuzz, inspect
 
