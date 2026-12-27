@@ -48,7 +48,7 @@ Generic parameter syntax is parsed, but generic type checking and monomorphizati
 ### 3.1 Integer representation [IMPLEMENTED]
 Integer values use fixed-width two's-complement representation on supported targets. Unsigned values use the full range from zero through 2^N-1. Signed values use the range from -2^(N-1) through 2^(N-1)-1.
 
-Comparisons are signed for signed integer types and unsigned for unsigned integer types. In particular, u64 division, remainder, and relational comparisons are unsigned operations.
+Comparisons require operands of exactly the same type; implicit signed/unsigned or width conversions are not performed. Ordered comparisons are restricted to numeric operands. Equality comparisons may compare matching scalar/pointer types. Logical && and || require bool operands. Comparisons are signed for signed integer types and unsigned for unsigned integer types. In particular, u64 division, remainder, and relational comparisons are unsigned operations.
 
 ### 3.2 Arithmetic and overflow [LIMITED]
 - Unsigned addition, subtraction, and multiplication wrap modulo 2^N.
