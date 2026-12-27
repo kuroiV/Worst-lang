@@ -375,6 +375,7 @@ static const char *extract_root_var(Expr *e) {
         if (e->kind == EXPR_FIELD) e = e->u.field.obj;
         else if (e->kind == EXPR_INDEX) e = e->u.index.arr;
         else if (e->kind == EXPR_CAST) e = e->u.cast.expr;
+        else if (e->kind == EXPR_UNARY && e->u.unary.op == TOK_STAR) e = e->u.unary.rhs;
         else break;
     }
     return NULL;
@@ -404,8 +405,15 @@ static const char *expr_borrowed_root(Sema *s, Expr *e, bool *is_mut) {
     switch (e->kind) {
         case EXPR_UNARY:
             if (e->u.unary.op == TOK_AMP || e->u.unary.op == TOK_KW_MUT) {
-                if (is_mut) *is_mut = e->u.unary.op == TOK_KW_MUT;
-                return extract_root_var(e->u.unary.rhs);
+                bool requested_mut = e->u.unary.op == TOK_KW_MUT;
+                const char *root = extract_root_var(e->u.unary.rhs);
+                VarSym *source = root ? lookup_var(s, root) : NULL;
+                if (source && source->borrowed_from) {
+                    if (is_mut) *is_mut = requested_mut || source->borrow_is_mut;
+                    return source->borrowed_from;
+                }
+                if (is_mut) *is_mut = requested_mut;
+                return root;
             }
             return expr_borrowed_root(s, e->u.unary.rhs, is_mut);
         case EXPR_IDENT: {
