@@ -1,0 +1,11 @@
+module main;
+
+fn main() -> i64 {
+    let value: u64 = 18446744073709551615;
+    let quotient: u64 = value / 2;
+    println_i64(quotient as i64);
+    if value > 10 {
+        return 0;
+    }
+    return 1;
+}
