@@ -364,7 +364,11 @@ TokenList lex_source(const char *filename, const char *src) {
                     case '\\': ch = '\\'; break;
                     case '\'': ch = '\''; break;
                     case '0': ch = '\0'; break;
-                    default: ch = *p; break;
+                    default:
+                        worst_error((SrcLoc){filename, line, col},
+                                    "unknown character escape '\\%c'", *p);
+                        ch = *p;
+                        break;
                 }
                 p++;
                 col++;
