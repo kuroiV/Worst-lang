@@ -756,16 +756,47 @@ static Type *check_expr(Sema *s, Expr *e, Type *hint) {
                 e->u.mcall.auto_ref = true;
                 e->u.mcall.auto_ref_mut = sig->param_types[0]->is_mut;
             }
+            bool recv_mut = rt->kind == TY_REF ? rt->is_mut : e->u.mcall.auto_ref_mut;
+            const char *recv_root = expr_borrowed_root(s, e->u.mcall.recv, &recv_mut);
+            if (!recv_root) recv_root = extract_root_var(e->u.mcall.recv);
+            if (e->u.mcall.auto_ref && recv_root) {
+                VarSym *target = lookup_var(s, recv_root);
+                if (target && ((recv_mut && (target->shared_borrows > 0 || target->mut_borrows > 0)) ||
+                               (!recv_mut && target->mut_borrows > 0))) {
+                    worst_error(e->loc, "cannot borrow '%s' for method receiver while an incompatible borrow is active; end the earlier borrow first", recv_root);
+                }
+            }
             if (e->u.mcall.arg_count + 1 != sig->param_count) {
                 worst_error(e->loc, "method '%s' expects %zu arguments, got %zu",
                             e->u.mcall.method, sig->param_count - 1, e->u.mcall.arg_count);
             } else {
+                const char **borrow_roots = xcalloc(e->u.mcall.arg_count, sizeof(char *));
+                bool *borrow_mut = xcalloc(e->u.mcall.arg_count, sizeof(bool));
                 for (size_t i = 0; i < e->u.mcall.arg_count; i++) {
-                    Type *at = check_expr(s, e->u.mcall.args[i], sig->param_types[i + 1]);
+                    Expr *arg = e->u.mcall.args[i];
+                    Type *at = check_expr(s, arg, sig->param_types[i + 1]);
                     if (!types_compatible(sig->param_types[i + 1], at)) {
-                        worst_error(e->u.mcall.args[i]->loc, "method argument type mismatch");
+                        worst_error(arg->loc, "method argument type mismatch");
+                    }
+                    bool bm = false;
+                    const char *root = expr_borrowed_root(s, arg, &bm);
+                    if (root) {
+                        if (recv_root && strcmp(recv_root, root) == 0 && (recv_mut || bm)) {
+                            worst_error(arg->loc, "method receiver and argument create overlapping borrows of '%s'; use disjoint storage or avoid the extra mutable borrow", root);
+                        }
+                        for (size_t j = 0; j < i; j++) {
+                            if (borrow_roots[j] && strcmp(borrow_roots[j], root) == 0 &&
+                                (bm || borrow_mut[j])) {
+                                worst_error(arg->loc, "cannot pass overlapping mutable borrows of '%s' to the same method call", root);
+                                break;
+                            }
+                        }
+                        borrow_roots[i] = root;
+                        borrow_mut[i] = bm;
                     }
                 }
+                free(borrow_roots);
+                free(borrow_mut);
             }
             e->type = sig->ret_type;
             return e->type;
