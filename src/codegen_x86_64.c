@@ -655,7 +655,7 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                     case TOK_GT:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    seta al\n    movzx rax, al\n"); break;
                     case TOK_GE:    fprintf(c->out, "    ucomisd xmm0, xmm1\n    setae al\n    movzx rax, al\n"); break;
                     case TOK_EQEQ:  fprintf(c->out, "    ucomisd xmm0, xmm1\n    sete al\n    setnp dl\n    and al, dl\n    movzx rax, al\n"); break;
-                    case TOK_NEQ:   fprintf(c->out, "    ucomisd xmm0, xmm1\n    setne al\n    movzx rax, al\n"); break;
+                    case TOK_NEQ:   fprintf(c->out, "    ucomisd xmm0, xmm1\n    setne al\n    setp dl\n    or al, dl\n    movzx rax, al\n"); break;
                     default: break;
                 }
                 break;
