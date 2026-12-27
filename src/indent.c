@@ -199,6 +199,13 @@ char *normalize_indentation_source(const char *filename, const char *src) {
         p = e ? e + 1 : p + n;
     }
 
+    for (size_t i = 0; i < depth; i++) {
+        if (stack[i].body_indent == (size_t)-1) {
+            SrcLoc loc = {filename, line_no + 1, (int)stack[i].header_indent + 1};
+            worst_error(loc, "expected an indented block body before end of file");
+            goto invalid;
+        }
+    }
     while (depth) { putsb(&out, "}\n"); depth--; }
     free(stack);
     if (g_error_count != errors_before) { free(out.p); return xstrdup(src); }
