@@ -1,0 +1,25 @@
+module main;
+
+struct Inner {
+    value: i64,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+impl Inner {
+    fn bump(self: &mut Inner) -> void {
+        self.value = self.value + 1;
+    }
+}
+
+fn main() -> i64 {
+    let mut outer = Outer { inner: Inner { value: 4 } };
+    let reference = &mut outer;
+    reference.inner.bump();
+    if outer.inner.value == 5 {
+        return 0;
+    }
+    return 1;
+}
