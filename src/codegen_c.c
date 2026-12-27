@@ -4,11 +4,20 @@
 #include <string.h>
 
 typedef struct {
+    Expr *call;
+    int *ids;
+    Type **types;
+    size_t count;
+} CallTemps;
+
+typedef struct {
     FILE *out;
     const Program *prog;
     int tmp_seq;
     Stmt **defers;
     size_t defer_count;
+    CallTemps *call_tmps;
+    size_t call_tmp_count;
 } CGC;
 
 static void emit_c_type(FILE *out, const Type *t, const char *name) {
@@ -57,6 +66,124 @@ static void emit_c_type(FILE *out, const Type *t, const char *name) {
 
 static void emit_c_expr(CGC *c, Expr *e);
 static void emit_c_stmt(CGC *c, Stmt *st, int indent);
+
+static void register_expr_temps(CGC *c, Expr *e);
+
+static void register_stmt_temps(CGC *c, Stmt *st) {
+    if (!st) return;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) register_stmt_temps(c, st->u.block.stmts[i]);
+            break;
+        case STMT_LET: register_expr_temps(c, st->u.let.init); break;
+        case STMT_EXPR: register_expr_temps(c, st->u.expr.expr); break;
+        case STMT_RETURN: register_expr_temps(c, st->u.ret.expr); break;
+        case STMT_IF:
+            register_expr_temps(c, st->u.ifs.cond);
+            register_stmt_temps(c, st->u.ifs.then_br);
+            register_stmt_temps(c, st->u.ifs.else_br);
+            break;
+        case STMT_WHILE:
+            register_expr_temps(c, st->u.whiles.cond);
+            register_stmt_temps(c, st->u.whiles.body);
+            break;
+        case STMT_FOR:
+            register_expr_temps(c, st->u.fors.lo);
+            register_expr_temps(c, st->u.fors.hi);
+            register_stmt_temps(c, st->u.fors.body);
+            break;
+        case STMT_MATCH:
+            register_expr_temps(c, st->u.match.scrutinee);
+            for (size_t i = 0; i < st->u.match.arm_count; i++) register_stmt_temps(c, st->u.match.arms[i].body);
+            break;
+        case STMT_DEFER: register_stmt_temps(c, st->u.defer.stmt); break;
+        case STMT_UNSAFE: register_stmt_temps(c, st->u.unsafe_blk.body); break;
+        default: break;
+    }
+}
+
+static void add_call_temps(CGC *c, Expr *call, bool method) {
+    size_t count = method ? call->u.mcall.arg_count + 1 : call->u.call.arg_count;
+    if (count == 0) return;
+    c->call_tmps = xrealloc(c->call_tmps, (c->call_tmp_count + 1) * sizeof(CallTemps));
+    CallTemps *entry = &c->call_tmps[c->call_tmp_count++];
+    entry->call = call;
+    entry->count = count;
+    entry->ids = xmalloc(count * sizeof(int));
+    entry->types = xmalloc(count * sizeof(Type *));
+    for (size_t i = 0; i < count; i++) {
+        entry->ids[i] = c->tmp_seq++;
+        if (method && i == 0) {
+            Expr *recv = call->u.mcall.recv;
+            entry->types[i] = call->u.mcall.auto_ref ? type_ptr(recv->type, call->u.mcall.auto_ref_mut) : recv->type;
+        } else {
+            Expr *arg = method ? call->u.mcall.args[i - 1] : call->u.call.args[i];
+            entry->types[i] = arg->type && arg->type->kind == TY_ARRAY
+                ? type_ptr(arg->type->elem, false) : arg->type;
+        }
+    }
+}
+
+static CallTemps *find_call_temps(CGC *c, Expr *call) {
+    for (size_t i = 0; i < c->call_tmp_count; i++) {
+        if (c->call_tmps[i].call == call) return &c->call_tmps[i];
+    }
+    return NULL;
+}
+
+static void register_expr_temps(CGC *c, Expr *e) {
+    if (!e) return;
+    switch (e->kind) {
+        case EXPR_UNARY: register_expr_temps(c, e->u.unary.rhs); break;
+        case EXPR_BINARY:
+            register_expr_temps(c, e->u.binary.lhs);
+            register_expr_temps(c, e->u.binary.rhs);
+            break;
+        case EXPR_CALL:
+            add_call_temps(c, e, false);
+            register_expr_temps(c, e->u.call.callee);
+            for (size_t i = 0; i < e->u.call.arg_count; i++) register_expr_temps(c, e->u.call.args[i]);
+            break;
+        case EXPR_METHOD_CALL:
+            add_call_temps(c, e, true);
+            register_expr_temps(c, e->u.mcall.recv);
+            for (size_t i = 0; i < e->u.mcall.arg_count; i++) register_expr_temps(c, e->u.mcall.args[i]);
+            break;
+        case EXPR_FIELD: register_expr_temps(c, e->u.field.obj); break;
+        case EXPR_INDEX:
+            register_expr_temps(c, e->u.index.arr);
+            register_expr_temps(c, e->u.index.idx);
+            break;
+        case EXPR_SLICE:
+            register_expr_temps(c, e->u.slice.arr);
+            register_expr_temps(c, e->u.slice.lo);
+            register_expr_temps(c, e->u.slice.hi);
+            break;
+        case EXPR_STRUCT_LIT:
+            for (size_t i = 0; i < e->u.struct_lit.field_count; i++) register_expr_temps(c, e->u.struct_lit.fields[i].val);
+            break;
+        case EXPR_ARRAY_LIT:
+            for (size_t i = 0; i < e->u.array_lit.elem_count; i++) register_expr_temps(c, e->u.array_lit.elems[i]);
+            break;
+        case EXPR_CAST: register_expr_temps(c, e->u.cast.expr); break;
+        case EXPR_ENUM_INIT: register_expr_temps(c, e->u.enum_init.payload); break;
+        case EXPR_ASSIGN:
+            register_expr_temps(c, e->u.assign.lhs);
+            register_expr_temps(c, e->u.assign.rhs);
+            break;
+        default: break;
+    }
+}
+
+static void free_call_temps(CGC *c) {
+    for (size_t i = 0; i < c->call_tmp_count; i++) {
+        free(c->call_tmps[i].ids);
+        free(c->call_tmps[i].types);
+    }
+    free(c->call_tmps);
+    c->call_tmps = NULL;
+    c->call_tmp_count = 0;
+}
 
 static void pad(FILE *out, int indent) {
     for (int i = 0; i < indent; i++) fputs("    ", out);
@@ -187,24 +314,54 @@ static void emit_c_expr(CGC *c, Expr *e) {
             else if (strcmp(cname, "net_send") == 0) cname = "worst_net_send";
             else if (strcmp(cname, "net_recv") == 0) cname = "worst_net_recv";
             else if (strcmp(cname, "net_close") == 0) cname = "worst_net_close";
+            CallTemps *temps = find_call_temps(c, e);
+            if (temps) {
+                fputc('(', out);
+                for (size_t i = 0; i < temps->count; i++) {
+                    fprintf(out, "(_worst_arg_tmp_%d = ", temps->ids[i]);
+                    emit_c_expr(c, e->u.call.args[i]);
+                    fputs("), ", out);
+                }
+            }
             fprintf(out, "%s(", cname);
             for (size_t i = 0; i < e->u.call.arg_count; i++) {
                 if (i > 0) fputs(", ", out);
-                emit_c_expr(c, e->u.call.args[i]);
+                if (temps) fprintf(out, "_worst_arg_tmp_%d", temps->ids[i]);
+                else emit_c_expr(c, e->u.call.args[i]);
             }
             fputc(')', out);
+            if (temps) fputc(')', out);
             break;
         }
-        case EXPR_METHOD_CALL:
+        case EXPR_METHOD_CALL: {
+            CallTemps *temps = find_call_temps(c, e);
+            if (temps) {
+                fputc('(', out);
+                fprintf(out, "(_worst_arg_tmp_%d = ", temps->ids[0]);
+                if (e->u.mcall.auto_ref) fputc('&', out);
+                emit_c_expr(c, e->u.mcall.recv);
+                fputs("), ", out);
+                for (size_t i = 0; i < e->u.mcall.arg_count; i++) {
+                    fprintf(out, "(_worst_arg_tmp_%d = ", temps->ids[i + 1]);
+                    emit_c_expr(c, e->u.mcall.args[i]);
+                    fputs("), ", out);
+                }
+            }
             fprintf(out, "%s(", e->u.mcall.resolved_name);
-            if (e->u.mcall.auto_ref) fputc('&', out);
-            emit_c_expr(c, e->u.mcall.recv);
+            if (temps) fprintf(out, "_worst_arg_tmp_%d", temps->ids[0]);
+            else {
+                if (e->u.mcall.auto_ref) fputc('&', out);
+                emit_c_expr(c, e->u.mcall.recv);
+            }
             for (size_t i = 0; i < e->u.mcall.arg_count; i++) {
                 fputs(", ", out);
-                emit_c_expr(c, e->u.mcall.args[i]);
+                if (temps) fprintf(out, "_worst_arg_tmp_%d", temps->ids[i + 1]);
+                else emit_c_expr(c, e->u.mcall.args[i]);
             }
             fputc(')', out);
+            if (temps) fputc(')', out);
             break;
+        }
         case EXPR_FIELD: {
             Type *ot = e->u.field.obj->type;
             if (ot && ot->kind == TY_REF) ot = ot->elem;
@@ -314,6 +471,15 @@ static void emit_c_stmt(CGC *c, Stmt *st, int indent) {
         case STMT_BLOCK: {
             pad(out, indent);
             fputs("{\n", out);
+            if (indent == 0) {
+                for (size_t i = 0; i < c->call_tmp_count; i++) {
+                    for (size_t j = 0; j < c->call_tmps[i].count; j++) {
+                        pad(out, indent + 1);
+                        emit_c_type(out, c->call_tmps[i].types[j], NULL);
+                        fprintf(out, " _worst_arg_tmp_%d;\n", c->call_tmps[i].ids[j]);
+                    }
+                }
+            }
             size_t saved = c->defer_count;
             for (size_t i = 0; i < st->u.block.count; i++) {
                 emit_c_stmt(c, st->u.block.stmts[i], indent + 1);
@@ -529,6 +695,9 @@ bool codegen_c(const Program *prog, const char *out_c_path) {
         const FnDecl *fn = &prog->fns[i];
         if (fn->is_extern || !fn->body) continue;
         c.defer_count = 0;
+        c.tmp_seq = 0;
+        free_call_temps(&c);
+        register_stmt_temps(&c, fn->body);
         char fname[256];
         if (fn->impl_type) snprintf(fname, sizeof(fname), "%s__%s", fn->impl_type, fn->name);
         else snprintf(fname, sizeof(fname), "%s", fn->name);
@@ -547,6 +716,7 @@ bool codegen_c(const Program *prog, const char *out_c_path) {
         emit_c_stmt(&c, fn->body, 0);
         fputc('\n', f);
     }
+    free_call_temps(&c);
 
     fclose(f);
     return true;
