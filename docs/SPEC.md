@@ -92,6 +92,7 @@ The alloc_bytes intrinsic returns an owned mutable byte pointer. Passing that po
 - Multiple shared borrows may coexist.
 - A mutable borrow is exclusive with all other active borrows of the same tracked root.
 - Direct mutation while a tracked borrow is active is rejected.
+- Direct reads of a root variable while it has an active mutable borrow are also rejected; access must go through the active mutable reference.
 - Passing two mutable borrows of the same tracked root to one call is rejected.
 - Reborrows through dereference chains are traced back to the tracked original owner. The current lexical checker conservatively rejects overlapping mutable reborrows while the parent borrow remains active; valid NLL reborrow patterns may therefore be rejected.
 - Method receiver borrows are checked against argument borrows and existing tracked borrows. The checker currently treats an entire root variable as one borrow unit; disjoint struct fields are not proven independent.
