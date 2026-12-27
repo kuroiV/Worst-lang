@@ -354,9 +354,20 @@ TokenList lex_source(const char *filename, const char *src) {
             p++;
             col++;
             char ch = 0;
-            if (*p == '\\') {
+            int malformed = 0;
+            if (*p == '\'') {
+                worst_error(loc, "empty character literal");
+                malformed = 1;
+            } else if (*p == '\n' || *p == '\r') {
+                worst_error(loc, "newline in character literal");
+                malformed = 1;
+            } else if (*p == '\\') {
                 p++;
                 col++;
+                if (!*p || *p == '\n' || *p == '\r') {
+                    worst_error(loc, "incomplete character escape");
+                    malformed = 1;
+                }
                 switch (*p) {
                     case 'n': ch = '\n'; break;
                     case 'r': ch = '\r'; break;
@@ -379,7 +390,7 @@ TokenList lex_source(const char *filename, const char *src) {
             if (*p == '\'') {
                 p++;
                 col++;
-            } else {
+            } else if (!malformed) {
                 worst_error(loc, "unterminated character literal");
             }
             Token tok = {0};
