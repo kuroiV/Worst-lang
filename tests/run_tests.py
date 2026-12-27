@@ -492,6 +492,23 @@ for args, marker in [
         fail(f"indentation {args[0]}",
              f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
 
+# Exercise the same CLI paths with nested multiline block comments, including
+# braces and indentation-looking syntax inside the comments.
+comment_fixture = "tests/pass/44_indentation_block_comments.wr"
+for args, marker in [
+    (["check", comment_fixture], None),
+    (["lint", comment_fixture], None),
+    (["doc", comment_fixture], "# Module"),
+    (["ir", comment_fixture], "fn"),
+    (["fmt", comment_fixture], "{"),
+]:
+    res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
+    if res.returncode == 0 and (marker is None or marker in res.stdout):
+        ok(f"indentation block-comments {args[0]}")
+    else:
+        fail(f"indentation block-comments {args[0]}",
+             f"rc={res.returncode} marker={marker!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+
 
 invalid_doc = subprocess.run([WORST, "doc", "tests/fail/31_indentation_empty_block_dedent.wr"],
                              capture_output=True, text=True, timeout=10)
