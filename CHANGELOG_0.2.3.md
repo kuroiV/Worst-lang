@@ -21,3 +21,6 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 - Normalize i64-backed boolean conditions before emitting WebAssembly `if` instructions.
 - Keep ARM64 locals anchored to a stable frame pointer while expression temporaries use the stack, and use an encodable prologue/epilogue frame sequence.
 - Add a dedicated CI job that assembles emitted AArch64 and validates WAT with WABT; passing this job verifies target syntax and module validation, not full target runtime semantics.
+
+- Make borrow replacement transactional: a rejected reference assignment no longer releases the destination's existing loan or corrupts source borrow counters.
+- Add a regression proving a failed replacement cannot make the previous owner appear available for a conflicting mutable borrow.
