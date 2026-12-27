@@ -271,6 +271,16 @@ static void emit_c_expr(CGC *c, Expr *e) {
             break;
         }
         case EXPR_ASSIGN: {
+            if (e->type && e->type->kind == TY_ARRAY && e->u.assign.op == TOK_EQ) {
+                fprintf(out, "memcpy(&(");
+                emit_c_expr(c, e->u.assign.lhs);
+                fprintf(out, "), &(");
+                emit_c_expr(c, e->u.assign.rhs);
+                fprintf(out, "), sizeof(");
+                emit_c_expr(c, e->u.assign.lhs);
+                fprintf(out, "))");
+                break;
+            }
             const char *op = "=";
             if (e->u.assign.op == TOK_PLUSEQ) op = "+=";
             else if (e->u.assign.op == TOK_MINUSEQ) op = "-=";
