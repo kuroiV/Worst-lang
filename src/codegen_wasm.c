@@ -55,7 +55,7 @@ static void emit_wasm_expr(FILE *f, const Expr *e) {
                     fputs("(then (i64.const 1)) (else (i64.extend_i32_u (i64.ne ", f);
                 }
                 emit_wasm_expr(f, e->u.binary.rhs);
-                fputs(" (i64.const 0))))", f);
+                fputs(" (i64.const 0)))", f);
                 fputc(')', f);
                 break;
             }
