@@ -84,3 +84,5 @@ Every checked slice operation validates both endpoints: the start must not excee
 ## 12. Validate before C slice pointer arithmetic
 
 The C backend constructs slices through `worst_slice_make`: it validates endpoint ordering and bounds, checks the element-offset multiplication, and only then forms the resulting pointer. This avoids evaluating potentially invalid pointer arithmetic as a separate compound-literal initializer before the bounds check. The guarantee applies to checked array/slice values; raw pointers remain unsafe.
+
+- Slice construction also checks `lo * element_size` and integer-address addition before forming the result pointer; zero-offset null slices avoid null-pointer arithmetic.
