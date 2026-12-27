@@ -1,0 +1,49 @@
+name: WORST Nightly Fuzz Soak
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 1 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  sanitizer-fuzz:
+    name: 15-minute fuzz soak (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        if: matrix.compiler == 'clang'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: Build compiler with ASan and UBSan
+        run: >-
+          make clean all check
+          CC=${{ matrix.compiler }}
+          CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run 15-minute mutation fuzz soak
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          WORST_CC: ${{ matrix.compiler }}
+          WORST_SANITIZE: "1"
+        run: >-
+          python3 tests/fuzz_stress.py
+          --duration-seconds 900
+          --seed ${{ matrix.compiler == 'gcc' && 20261227 || 20261228 }}
+          --artifact-dir /tmp/worst-fuzz-soak
+      - name: Preserve crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-soak-${{ matrix.compiler }}
+          path: /tmp/worst-fuzz-soak/
+          if-no-files-found: ignore
