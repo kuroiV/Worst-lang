@@ -57,7 +57,7 @@ Comparisons require operands of exactly the same type; implicit signed/unsigned 
 - Division or remainder by a statically known zero is rejected during semantic analysis.
 - A zero divisor known only at runtime, and signed minimum divided by negative one, are not yet guaranteed to produce a defined language-level trap. Treat these cases as [EXPERIMENTAL] and guard them in programs.
 - Shift counts outside the range 0 .. N-1 are [EXPERIMENTAL]; do not rely on their behavior.
-- Floating-point operations follow the host IEEE-754 implementation where available. NaN payload preservation and cross-target bit-identical results are not guaranteed.
+- Floating-point operations follow the host IEEE-754 implementation where available. Ordered comparisons with NaN (`<`, `<=`, `>`, `>=`, `==`) are false; `!=` is true. NaN payload preservation and cross-target bit-identical results are not guaranteed.
 
 ### 3.3 Casts and integer widths [LIMITED]
 Explicit integer casts are required when changing integer types. Narrowing keeps the destination-width low bits on supported two's-complement targets; destination signedness determines how the resulting bit pattern is interpreted. Widening extends signed values by sign and unsigned values by zero. Cross-target differential tests remain required before this is promoted to an unconditional portability guarantee.
