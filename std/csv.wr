@@ -91,6 +91,9 @@ impl CsvBuf {
     }
 
     pub fn push_raw_field(self: &mut CsvBuf, ptr: *u8, n: usize) -> void {
+        if n > (0 as usize) && ptr == (0 as *u8) {
+            panic("CsvBuf::push_raw_field received a null input pointer");
+        }
         self.field_sep();
         self.ensure(n);
         unsafe {
