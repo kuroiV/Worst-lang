@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 461" role="img" aria-labelledby="title desc">
+<title>WORST — A systems programming language</title>
+<desc>WORST logo with a green angular W mark and white wordmark on a dark background.</desc>
+<rect width="1536" height="461" fill="#111216"/>
+<g transform="translate(384 130)">
+<path d="M0 18h44l26 76 28-49h47l-70 108H31z" fill="#50a900"/>
+<path d="M161 0h43l-40 133H91l-23-39 27-49 25 40z" fill="#c6ff38"/>
+<path d="M44 18h44l24 66-27 49z" fill="#7bdc16"/>
+</g>
+<text x="638" y="240" fill="#f7f7f9" font-family="Arial, Helvetica, sans-serif" font-size="128" font-weight="700" letter-spacing="7">WORST</text>
+<text x="768" y="352" fill="#9da1ad" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="36" letter-spacing="1">A systems programming language</text>
+</svg>
