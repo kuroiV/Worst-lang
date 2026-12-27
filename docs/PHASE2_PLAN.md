@@ -53,4 +53,5 @@ A passing CI run is evidence for the cases executed, not a proof of safety. Vers
 - x86_64 struct literal initialization now stores both pointer and length words for `str` and slice fields; dedicated differential regressions cover both field kinds.
 - x86_64 field/index expressions now preserve aggregate addresses for struct/array/enum values and load both words for `str`/slice values; regressions cover nested struct value copies and fat-pointer field access.
 - x86_64 aggregate assignment now copies struct/array/enum values into the destination storage by value, including non-word-sized tails; regression covers nested-field and whole-struct assignment.
+- C11 fixed-array assignment now lowers to `memcpy` rather than illegal C array assignment; the shared aggregate-assignment regression checks nested array fields and whole-struct copies across both backends.
 - Parallel work partitioning uses overflow-safe ceiling division and range ends; matrix multiplication rejects dimensions whose `n * n` element count would overflow `size_t`.
