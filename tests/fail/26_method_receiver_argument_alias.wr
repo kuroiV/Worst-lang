@@ -1,0 +1,18 @@
+module main;
+
+struct Counter {
+    value: i64,
+}
+
+impl Counter {
+    fn update(self: &mut Counter, target: &mut i64) -> void {
+        self.value = self.value + 1;
+        *target = *target + 1;
+    }
+}
+
+fn main() -> i64 {
+    let mut counter = Counter { value: 0 };
+    counter.update(&mut counter.value);
+    return 0;
+}
