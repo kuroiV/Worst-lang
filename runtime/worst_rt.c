@@ -20,8 +20,12 @@ void worst_bounds_panic(size_t idx, size_t len) {
     abort();
 }
 
-void worst_slice_panic(size_t hi, size_t len) {
-    fprintf(stderr, "WORST PANIC: slice end out of bounds (hi=%zu, len=%zu)\n", hi, len);
+void worst_slice_range_panic(size_t lo, size_t hi, size_t len) {
+    if (lo > hi) {
+        fprintf(stderr, "WORST PANIC: slice start exceeds end (lo=%zu, hi=%zu)\n", lo, hi);
+    } else {
+        fprintf(stderr, "WORST PANIC: slice end out of bounds (hi=%zu, len=%zu)\n", hi, len);
+    }
     abort();
 }
 
@@ -32,11 +36,11 @@ size_t worst_bounds_check(size_t idx, size_t len) {
     return idx;
 }
 
-size_t worst_slice_check(size_t hi, size_t len) {
-    if (WORST_UNLIKELY(hi > len)) {
-        worst_slice_panic(hi, len);
+size_t worst_slice_range_check(size_t lo, size_t hi, size_t len) {
+    if (WORST_UNLIKELY(lo > hi || hi > len)) {
+        worst_slice_range_panic(lo, hi, len);
     }
-    return hi;
+    return hi - lo;
 }
 
 void worst_print_str(worst_str s) {
