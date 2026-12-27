@@ -729,7 +729,7 @@ static void emit_expr(CG64 *c, Expr *e) {
                     else if (e->u.assign.op == TOK_MINUSEQ) fprintf(c->out, "    sub %s, rax\n", r);
                     else if (e->u.assign.op == TOK_STAREQ) fprintf(c->out, "    imul %s, rax\n", r);
                     else if (e->u.assign.op == TOK_SLASHEQ) {
-                        fprintf(c->out, "    mov rcx, rax\n    mov rax, %s\n    cqo\n    idiv rcx\n    mov %s, rax\n", r, r);
+                        if (type_is_unsigned_int(e->type)) fprintf(c->out, "    mov rcx, rax\n    mov rax, %s\n    xor edx, edx\n    div rcx\n    mov %s, rax\n", r, r);
                     }
                     break;
                 }
@@ -793,7 +793,7 @@ static void emit_expr(CG64 *c, Expr *e) {
                 if (e->u.assign.op == TOK_PLUSEQ) fprintf(c->out, "    add rax, rdx\n");
                 else if (e->u.assign.op == TOK_MINUSEQ) fprintf(c->out, "    sub rax, rdx\n");
                 else if (e->u.assign.op == TOK_STAREQ) fprintf(c->out, "    imul rax, rdx\n");
-                else if (e->u.assign.op == TOK_SLASHEQ) fprintf(c->out, "    cqo\n    idiv rdx\n");
+                else if (e->u.assign.op == TOK_SLASHEQ) { if (type_is_unsigned_int(e->type)) fprintf(c->out, "    mov r11, rdx\n    xor edx, edx\n    div r11\n"); else fprintf(c->out, "    cqo\n    idiv rdx\n"); }
                 emit_store_sized(c, e->type ? e->type->size : 8, false);
             }
             break;
@@ -1045,10 +1045,10 @@ static void emit_jump_if_false(CG64 *c, Expr *cond, int target_lbl) {
         switch (op) {
             case TOK_EQEQ: inv_jmp = "jne"; break;
             case TOK_NEQ:  inv_jmp = "je";  break;
-            case TOK_LT:   inv_jmp = "jge"; break;
-            case TOK_LE:   inv_jmp = "jg";  break;
-            case TOK_GT:   inv_jmp = "jle"; break;
-            case TOK_GE:   inv_jmp = "jl";  break;
+            case TOK_LT:   inv_jmp = type_is_unsigned_int(cond->u.binary.lhs->type) ? "jae" : "jge"; break;
+            case TOK_LE:   inv_jmp = type_is_unsigned_int(cond->u.binary.lhs->type) ? "ja" : "jg"; break;
+            case TOK_GT:   inv_jmp = type_is_unsigned_int(cond->u.binary.lhs->type) ? "jbe" : "jle"; break;
+            case TOK_GE:   inv_jmp = type_is_unsigned_int(cond->u.binary.lhs->type) ? "jb" : "jl"; break;
             default: break;
         }
         int64_t rc = 0;
