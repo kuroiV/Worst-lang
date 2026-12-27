@@ -1,0 +1,4 @@
+fn main() -> i64:
+    /* this block comment never closes
+    let answer = 42
+    return answer
