@@ -1,0 +1,198 @@
+#include "worst.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    const char *name;
+    int offset; /* positive offset from sp */
+} ArmSlot;
+
+typedef struct {
+    FILE *out;
+    ArmSlot slots[64];
+    int slot_count;
+    int lbl;
+} ArmCG;
+
+static int arm_slot(ArmCG *c, const char *name) {
+    for (int i = 0; i < c->slot_count; i++) {
+        if (strcmp(c->slots[i].name, name) == 0) return c->slots[i].offset;
+    }
+    if (c->slot_count >= 64) return 0;
+    int off = 16 + c->slot_count * 8;
+    c->slots[c->slot_count].name = name;
+    c->slots[c->slot_count].offset = off;
+    c->slot_count++;
+    return off;
+}
+
+static void emit_arm_expr(ArmCG *c, const Expr *e) {
+    if (!e) {
+        fprintf(c->out, "    mov x0, #0\n");
+        return;
+    }
+    switch (e->kind) {
+        case EXPR_INT:
+            fprintf(c->out, "    mov x0, #%lld\n", (long long)e->u.int_val);
+            break;
+        case EXPR_BOOL:
+            fprintf(c->out, "    mov x0, #%d\n", e->u.bool_val ? 1 : 0);
+            break;
+        case EXPR_IDENT: {
+            int off = arm_slot(c, e->u.ident.name);
+            fprintf(c->out, "    ldr x0, [sp, #%d]\n", off);
+            break;
+        }
+        case EXPR_CAST:
+            emit_arm_expr(c, e->u.cast.expr);
+            break;
+        case EXPR_UNARY:
+            emit_arm_expr(c, e->u.unary.rhs);
+            if (e->u.unary.op == TOK_MINUS) fprintf(c->out, "    neg x0, x0\n");
+            break;
+        case EXPR_BINARY:
+            emit_arm_expr(c, e->u.binary.lhs);
+            fprintf(c->out, "    str x0, [sp, #-16]!\n");
+            emit_arm_expr(c, e->u.binary.rhs);
+            fprintf(c->out, "    mov x1, x0\n    ldr x0, [sp], #16\n");
+            switch (e->u.binary.op) {
+                case TOK_PLUS: fprintf(c->out, "    add x0, x0, x1\n"); break;
+                case TOK_MINUS: fprintf(c->out, "    sub x0, x0, x1\n"); break;
+                case TOK_STAR: fprintf(c->out, "    mul x0, x0, x1\n"); break;
+                case TOK_SLASH: fprintf(c->out, "    sdiv x0, x0, x1\n"); break;
+                case TOK_AMP: fprintf(c->out, "    and x0, x0, x1\n"); break;
+                case TOK_PIPE: fprintf(c->out, "    orr x0, x0, x1\n"); break;
+                case TOK_CARET: fprintf(c->out, "    eor x0, x0, x1\n"); break;
+                case TOK_EQEQ: fprintf(c->out, "    cmp x0, x1\n    cset x0, eq\n"); break;
+                case TOK_NEQ: fprintf(c->out, "    cmp x0, x1\n    cset x0, ne\n"); break;
+                case TOK_LT: fprintf(c->out, "    cmp x0, x1\n    cset x0, lt\n"); break;
+                case TOK_LE: fprintf(c->out, "    cmp x0, x1\n    cset x0, le\n"); break;
+                case TOK_GT: fprintf(c->out, "    cmp x0, x1\n    cset x0, gt\n"); break;
+                case TOK_GE: fprintf(c->out, "    cmp x0, x1\n    cset x0, ge\n"); break;
+                default: break;
+            }
+            break;
+        case EXPR_CALL: {
+            size_t n = e->u.call.arg_count;
+            if (n > 8) n = 8;
+            for (size_t i = 0; i < n; i++) {
+                emit_arm_expr(c, e->u.call.args[i]);
+                fprintf(c->out, "    str x0, [sp, #-16]!\n");
+            }
+            for (size_t i = n; i > 0; i--) {
+                fprintf(c->out, "    ldr x%zu, [sp], #16\n", i - 1);
+            }
+            const char *cname = e->u.call.resolved_name
+                                    ? e->u.call.resolved_name
+                                    : (e->u.call.callee && e->u.call.callee->kind == EXPR_IDENT
+                                           ? e->u.call.callee->u.ident.name
+                                           : "unknown");
+            fprintf(c->out, "    bl %s\n", cname);
+            break;
+        }
+        case EXPR_ASSIGN:
+            emit_arm_expr(c, e->u.assign.rhs);
+            if (e->u.assign.lhs && e->u.assign.lhs->kind == EXPR_IDENT) {
+                int off = arm_slot(c, e->u.assign.lhs->u.ident.name);
+                fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+            }
+            break;
+        default:
+            fprintf(c->out, "    mov x0, #0\n");
+            break;
+    }
+}
+
+static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
+    if (!st) return;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) emit_arm_stmt(c, st->u.block.stmts[i], ret_lbl);
+            break;
+        case STMT_LET: {
+            int off = arm_slot(c, st->u.let.name);
+            if (st->u.let.init) {
+                emit_arm_expr(c, st->u.let.init);
+                fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+            }
+            break;
+        }
+        case STMT_EXPR:
+            emit_arm_expr(c, st->u.expr.expr);
+            break;
+        case STMT_RETURN:
+            if (st->u.ret.expr) emit_arm_expr(c, st->u.ret.expr);
+            fprintf(c->out, "    b %s\n", ret_lbl);
+            break;
+        case STMT_IF: {
+            int lelse = c->lbl++;
+            int lend = c->lbl++;
+            emit_arm_expr(c, st->u.ifs.cond);
+            fprintf(c->out, "    cbz x0, .Larm%d\n", lelse);
+            emit_arm_stmt(c, st->u.ifs.then_br, ret_lbl);
+            fprintf(c->out, "    b .Larm%d\n.Larm%d:\n", lend, lelse);
+            if (st->u.ifs.else_br) emit_arm_stmt(c, st->u.ifs.else_br, ret_lbl);
+            fprintf(c->out, ".Larm%d:\n", lend);
+            break;
+        }
+        case STMT_FOR: {
+            int off = arm_slot(c, st->u.fors.var);
+            int lhdr = c->lbl++;
+            int lend = c->lbl++;
+            emit_arm_expr(c, st->u.fors.lo);
+            fprintf(c->out, "    str x0, [sp, #%d]\n", off);
+            fprintf(c->out, ".Larm%d:\n", lhdr);
+            emit_arm_expr(c, st->u.fors.hi);
+            fprintf(c->out, "    ldr x1, [sp, #%d]\n    cmp x1, x0\n    b.ge .Larm%d\n", off, lend);
+            emit_arm_stmt(c, st->u.fors.body, ret_lbl);
+            fprintf(c->out, "    ldr x1, [sp, #%d]\n    add x1, x1, #1\n    str x1, [sp, #%d]\n    b .Larm%d\n.Larm%d:\n", off, off, lhdr, lend);
+            break;
+        }
+        case STMT_WHILE: {
+            int lhdr = c->lbl++;
+            int lend = c->lbl++;
+            fprintf(c->out, ".Larm%d:\n", lhdr);
+            emit_arm_expr(c, st->u.whiles.cond);
+            fprintf(c->out, "    cbz x0, .Larm%d\n", lend);
+            emit_arm_stmt(c, st->u.whiles.body, ret_lbl);
+            fprintf(c->out, "    b .Larm%d\n.Larm%d:\n", lhdr, lend);
+            break;
+        }
+        case STMT_UNSAFE:
+            emit_arm_stmt(c, st->u.unsafe_blk.body, ret_lbl);
+            break;
+        default:
+            break;
+    }
+}
+
+bool codegen_arm64(const Program *prog, const char *out_asm_path) {
+    FILE *f = fopen(out_asm_path, "w");
+    if (!f) return false;
+    fprintf(f, "// Generated by WORST %s AArch64 (AAPCS64) backend [EXPERIMENTAL]\n.text\n", WORST_VERSION);
+
+    ArmCG cg;
+    memset(&cg, 0, sizeof(cg));
+    cg.out = f;
+
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *fn = &prog->fns[i];
+        if (fn->is_extern || !fn->body) continue;
+        cg.slot_count = 0;
+        char ret_lbl[128];
+        snprintf(ret_lbl, sizeof(ret_lbl), ".Lret_%s", fn->name);
+
+        fprintf(f, ".globl %s\n.type %s, %%function\n%s:\n", fn->name, fn->name, fn->name);
+        fprintf(f, "    stp x29, x30, [sp, #-528]!\n    mov x29, sp\n");
+        for (size_t p = 0; p < fn->param_count && p < 8; p++) {
+            int off = arm_slot(&cg, fn->params[p].name);
+            fprintf(f, "    str x%zu, [sp, #%d]\n", p, off);
+        }
+        emit_arm_stmt(&cg, fn->body, ret_lbl);
+        fprintf(f, "%s:\n    ldp x29, x30, [sp], #528\n    ret\n\n", ret_lbl);
+    }
+
+    fclose(f);
+    return true;
+}

@@ -1,0 +1,47 @@
+module main;
+import hash;
+import json;
+
+fn main() -> i64 {
+    // 1. Test std/hash
+    let buf: *mut u8 = alloc_bytes(8 as usize);
+    unsafe {
+        buf[0] = 87 as u8; // 'W'
+        buf[1] = 79 as u8; // 'O'
+        buf[2] = 82 as u8; // 'R'
+        buf[3] = 83 as u8; // 'S'
+        buf[4] = 84 as u8; // 'T'
+    }
+    let h1: u64 = fnv1a_64(buf as *u8, 5 as usize);
+    let h2: u64 = djb2_64(buf as *u8, 5 as usize);
+    free_bytes(buf);
+    if h1 != (0 as u64) && h2 != (0 as u64) {
+        println_i64(1);
+    } else {
+        println_i64(0);
+    }
+
+    // 2. Test std/json
+    let mut jb: JsonBuf = json_buf_new();
+    jb.begin_obj();
+    jb.comma_if_needed();
+    jb.push_byte(34 as u8); // '"'
+    jb.push_byte(118 as u8); // 'v'
+    jb.push_byte(34 as u8); // '"'
+    jb.push_byte(58 as u8); // ':'
+    jb.push_i64(42);
+    jb.comma_if_needed();
+    jb.push_byte(34 as u8); // '"'
+    jb.push_byte(110 as u8); // 'n'
+    jb.push_byte(34 as u8); // '"'
+    jb.push_byte(58 as u8); // ':'
+    jb.push_i64(-7);
+    jb.end_obj();
+
+    // Expected: {"v":42,"n":-7} -> 15 bytes
+    println_i64(jb.len as i64);
+    println_i64(jb.byte_at(0 as usize) as i64);
+    println_i64(jb.byte_at(jb.len - (1 as usize)) as i64);
+    jb.destroy();
+    return 0;
+}

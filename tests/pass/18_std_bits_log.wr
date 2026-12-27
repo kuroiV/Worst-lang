@@ -1,0 +1,21 @@
+module main;
+import bits;
+import log;
+
+fn main() -> i64 {
+    let pc: i64 = popcount64(255 as u64);      // 8
+    let p2: bool = is_pow2_u64(1024 as u64);   // true
+    let np2: u64 = next_pow2_u64(1000 as u64); // 1024
+    let r: u64 = rotl64(rotr64(42 as u64, 13 as u64), 13 as u64); // 42
+    let al: usize = align_up(13 as usize, 8 as usize); // 16
+
+    println_i64(pc);
+    if p2 { println_i64(1); } else { println_i64(0); }
+    println_i64(np2 as i64);
+    println_i64(r as i64);
+    println_i64(al as i64);
+
+    log_info("bits ok");
+    log_metric_i64("popcount", pc);
+    return 0;
+}

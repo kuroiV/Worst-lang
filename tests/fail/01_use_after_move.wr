@@ -1,0 +1,17 @@
+module main;
+
+own struct Buffer {
+    ptr: *mut u8,
+    len: usize,
+}
+
+fn consume(b: Buffer) -> void {
+    free_bytes(b.ptr);
+}
+
+fn main() -> i64 {
+    let b = Buffer { ptr: alloc_bytes(8), len: 8 as usize };
+    consume(b);
+    consume(b); // ERROR: use of moved value 'b'
+    return 0;
+}

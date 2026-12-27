@@ -1,0 +1,7 @@
+module main;
+
+fn main() -> i64 {
+    let x: i64 = 10;
+    x = 20; // ERROR: cannot assign to immutable expression
+    return 0;
+}

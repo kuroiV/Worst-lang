@@ -1,0 +1,51 @@
+module base64;
+
+fn b64_char(idx: u64) -> u8 {
+    if idx < (26 as u64) { return (65 as u64 + idx) as u8; }
+    if idx < (52 as u64) { return (97 as u64 + (idx - (26 as u64))) as u8; }
+    if idx < (62 as u64) { return (48 as u64 + (idx - (52 as u64))) as u8; }
+    if idx == (62 as u64) { return 43 as u8; } // '+'
+    return 47 as u8; // '/'
+}
+
+pub fn b64_encoded_len(in_len: usize) -> usize {
+    return ((in_len + (2 as usize)) / (3 as usize)) * (4 as usize);
+}
+
+pub fn b64_encode(src: *u8, len: usize, dst: *mut u8) -> usize {
+    let mut i: usize = 0 as usize;
+    let mut o: usize = 0 as usize;
+    unsafe {
+        while i < len {
+            let a: u64 = src[i as i64] as u64;
+            let mut has_b: bool = false;
+            let mut b: u64 = 0 as u64;
+            if i + (1 as usize) < len {
+                has_b = true;
+                b = src[(i + (1 as usize)) as i64] as u64;
+            }
+            let mut has_c: bool = false;
+            let mut c: u64 = 0 as u64;
+            if i + (2 as usize) < len {
+                has_c = true;
+                c = src[(i + (2 as usize)) as i64] as u64;
+            }
+            let triple: u64 = (a << 16) | (b << 8) | c;
+            dst[o as i64] = b64_char((triple >> 18) & (63 as u64));
+            dst[(o + (1 as usize)) as i64] = b64_char((triple >> 12) & (63 as u64));
+            if has_b {
+                dst[(o + (2 as usize)) as i64] = b64_char((triple >> 6) & (63 as u64));
+            } else {
+                dst[(o + (2 as usize)) as i64] = 61 as u8; // '='
+            }
+            if has_c {
+                dst[(o + (3 as usize)) as i64] = b64_char(triple & (63 as u64));
+            } else {
+                dst[(o + (3 as usize)) as i64] = 61 as u8; // '='
+            }
+            i = i + (3 as usize);
+            o = o + (4 as usize);
+        }
+    }
+    return o;
+}

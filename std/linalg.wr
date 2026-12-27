@@ -1,0 +1,5 @@
+module linalg;
+
+pub fn matmul_f64_parallel(a: *f64, b: *f64, c: *mut f64, n: usize, nthreads: i64) -> void {
+    par_matmul_f64(a, b, c, n, nthreads);
+}

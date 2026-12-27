@@ -1,0 +1,56 @@
+module main;
+import fs;
+import sync;
+
+fn main() -> i64 {
+    // Test std/fs
+    let path: str = "worst_fs_test.bin";
+    let wbuf: *mut u8 = alloc_bytes(16 as usize);
+    unsafe {
+        for i in 0..8 {
+            wbuf[i] = (65 + i) as u8;
+        }
+    }
+    let wn: i64 = write_bytes(path, wbuf as *u8, 8 as usize);
+    let ex: bool = exists(path);
+    let sz: i64 = size(path);
+
+    let rbuf: *mut u8 = alloc_bytes(16 as usize);
+    let rn: i64 = read_bytes(path, rbuf, 16 as usize);
+    let mut sum: i64 = 0;
+    unsafe {
+        for i in 0..rn {
+            sum = sum + (rbuf[i] as i64);
+        }
+    }
+    let rm: i64 = remove(path);
+    let ex_after: bool = exists(path);
+
+    free_bytes(wbuf);
+    free_bytes(rbuf);
+
+    println_i64(wn);
+    if ex { println_i64(1); } else { println_i64(0); }
+    println_i64(sz);
+    println_i64(rn);
+    println_i64(sum);
+    println_i64(rm);
+    if ex_after { println_i64(1); } else { println_i64(0); }
+
+    // Test std/sync
+    let cpus: i64 = cpu_count();
+    if cpus >= 1 { println_i64(1); } else { println_i64(0); }
+
+    let mut a: AtomicI64 = atomic_i64_new(10);
+    let old1: i64 = a.fetch_add(32);
+    let cas_fail: bool = a.compare_exchange(10, 99);
+    let cas_ok: bool = a.compare_exchange(42, 100);
+    let cur: i64 = a.load();
+    a.destroy();
+
+    println_i64(old1);
+    if cas_fail { println_i64(1); } else { println_i64(0); }
+    if cas_ok { println_i64(1); } else { println_i64(0); }
+    println_i64(cur);
+    return 0;
+}

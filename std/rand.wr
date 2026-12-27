@@ -1,0 +1,26 @@
+module rand;
+
+own struct Rng {
+    state: u64,
+}
+
+impl Rng {
+    pub fn next_u64(self: &mut Rng) -> u64 {
+        // SplitMix64 deterministic generator
+        self.state = self.state + (11400714819323198485 as u64);
+        let mut z: u64 = self.state;
+        z = (z ^ (z >> 30)) * (13787848793156543929 as u64);
+        z = (z ^ (z >> 27)) * (10723151780598845931 as u64);
+        return z ^ (z >> 31);
+    }
+
+    pub fn next_range_i64(self: &mut Rng, upper: i64) -> i64 {
+        if upper <= 0 { return 0; }
+        let r: u64 = self.next_u64();
+        return (r % (upper as u64)) as i64;
+    }
+}
+
+pub fn rng_new(seed: u64) -> Rng {
+    return Rng { state: seed };
+}

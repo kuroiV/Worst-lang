@@ -1,0 +1,58 @@
+module main;
+import thread;
+import net;
+
+fn main() -> i64 {
+    // 1. Test pthread thread_id + parallel_sum_i64
+    let tid: u64 = current_id();
+    if tid != (0 as u64) { println_i64(1); } else { println_i64(0); }
+
+    let n: usize = 4096 as usize;
+    let buf: *mut i64 = alloc_bytes(n * (8 as usize)) as *mut i64;
+    unsafe {
+        for i in 0..(n as i64) {
+            buf[i] = i + 1;
+        }
+    }
+    let psum: i64 = parallel_sum_i64(buf as *i64, n, 4);
+    free_bytes(buf as *mut u8);
+    println_i64(psum);
+
+    // 2. Test POSIX TCP loopback socket roundtrip
+    let port: i64 = 19437;
+    let lfd: i64 = listen_loopback(port);
+    if lfd >= 0 {
+        let cfd: i64 = connect_loopback(port);
+        let sfd: i64 = accept_conn(lfd);
+        let wbuf: *mut u8 = alloc_bytes(8 as usize);
+        let rbuf: *mut u8 = alloc_bytes(8 as usize);
+        unsafe {
+            wbuf[0] = 83 as u8; // 'S'
+            wbuf[1] = 76 as u8; // 'L'
+            wbuf[2] = 65 as u8; // 'A'
+            wbuf[3] = 84 as u8; // 'T'
+            wbuf[4] = 69 as u8; // 'E'
+        }
+        let sn: i64 = send_bytes(cfd, wbuf as *u8, 5 as usize);
+        let rn: i64 = recv_bytes(sfd, rbuf, 8 as usize);
+        let mut checksum: i64 = 0;
+        unsafe {
+            for i in 0..rn {
+                checksum = checksum + (rbuf[i] as i64);
+            }
+        }
+        close_fd(sfd);
+        close_fd(cfd);
+        close_fd(lfd);
+        free_bytes(wbuf);
+        free_bytes(rbuf);
+        println_i64(sn);
+        println_i64(rn);
+        println_i64(checksum);
+    } else {
+        println_i64(-1);
+        println_i64(-1);
+        println_i64(-1);
+    }
+    return 0;
+}

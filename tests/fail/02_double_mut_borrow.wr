@@ -1,0 +1,8 @@
+module main;
+
+fn main() -> i64 {
+    let mut x: i64 = 10;
+    let r1: &mut i64 = &mut x;
+    let r2: &mut i64 = &mut x; // ERROR: cannot borrow 'x' as mutable more than once
+    return 0;
+}

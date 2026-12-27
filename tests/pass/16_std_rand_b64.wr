@@ -1,0 +1,38 @@
+module main;
+import rand;
+import base64;
+
+fn main() -> i64 {
+    // 1. Test SplitMix64 determinism
+    let mut r1: Rng = rng_new(12345 as u64);
+    let mut r2: Rng = rng_new(12345 as u64);
+    let a: u64 = r1.next_u64();
+    let b: u64 = r2.next_u64();
+    let v: i64 = r1.next_range_i64(100);
+    if a == b && a != (0 as u64) && v >= 0 && v < 100 {
+        println_i64(1);
+    } else {
+        println_i64(0);
+    }
+
+    // 2. Test Base64 encode "Man" -> "TWFu" (4 bytes)
+    let src: *mut u8 = alloc_bytes(4 as usize);
+    let dst: *mut u8 = alloc_bytes(8 as usize);
+    unsafe {
+        src[0] = 77 as u8;  // 'M'
+        src[1] = 97 as u8;  // 'a'
+        src[2] = 110 as u8; // 'n'
+    }
+    let elen: usize = b64_encode(src as *u8, 3 as usize, dst);
+    let mut ok: i64 = 0;
+    unsafe {
+        // 'T'=84, 'W'=87, 'F'=70, 'u'=117
+        if elen == (4 as usize) && dst[0] == (84 as u8) && dst[1] == (87 as u8) && dst[2] == (70 as u8) && dst[3] == (117 as u8) {
+            ok = 1;
+        }
+    }
+    free_bytes(src);
+    free_bytes(dst);
+    println_i64(ok);
+    return 0;
+}

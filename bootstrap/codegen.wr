@@ -1,0 +1,196 @@
+module main;
+
+// Self-hosting Stage 0.3 prototype: Expression -> Stack-VM Bytecode Compiler & Executor in WORST.
+// Opcodes:
+//   1 = PUSH <imm64>
+//   2 = ADD
+//   3 = SUB
+//   4 = MUL
+//   5 = DIV
+//   9 = HALT
+
+fn skip_ws(src: *u8, len: i64, pos: *mut i64) -> void {
+    unsafe {
+        while pos[0] < len {
+            let c: i64 = src[pos[0]] as i64;
+            if c == 32 || c == 9 || c == 10 || c == 13 {
+                pos[0] = pos[0] + 1;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+fn peek_ch(src: *u8, len: i64, pos: *mut i64) -> i64 {
+    skip_ws(src, len, pos);
+    unsafe {
+        if pos[0] >= len { return -1; }
+        return src[pos[0]] as i64;
+    }
+}
+
+fn emit(code: *mut i64, pc: *mut i64, op: i64) -> void {
+    unsafe {
+        code[pc[0]] = op;
+        pc[0] = pc[0] + 1;
+    }
+}
+
+fn compile_factor(src: *u8, len: i64, pos: *mut i64, code: *mut i64, pc: *mut i64, err: *mut i64) -> void {
+    let c: i64 = peek_ch(src, len, pos);
+    if c == 40 { // '('
+        unsafe { pos[0] = pos[0] + 1; }
+        compile_expr(src, len, pos, code, pc, err);
+        if peek_ch(src, len, pos) == 41 { // ')'
+            unsafe { pos[0] = pos[0] + 1; }
+            return;
+        }
+        unsafe { err[0] = 1; }
+        return;
+    }
+    let mut val: i64 = 0;
+    let mut digits: i64 = 0;
+    unsafe {
+        while pos[0] < len {
+            let d: i64 = src[pos[0]] as i64;
+            if d >= 48 && d <= 57 {
+                val = val * 10 + (d - 48);
+                pos[0] = pos[0] + 1;
+                digits = digits + 1;
+            } else {
+                break;
+            }
+        }
+        if digits == 0 {
+            err[0] = 1;
+            return;
+        }
+    }
+    emit(code, pc, 1);
+    emit(code, pc, val);
+}
+
+fn compile_term(src: *u8, len: i64, pos: *mut i64, code: *mut i64, pc: *mut i64, err: *mut i64) -> void {
+    compile_factor(src, len, pos, code, pc, err);
+    let mut keep: bool = true;
+    while keep {
+        unsafe { if err[0] != 0 { break; } }
+        let c: i64 = peek_ch(src, len, pos);
+        if c == 42 { // '*'
+            unsafe { pos[0] = pos[0] + 1; }
+            compile_factor(src, len, pos, code, pc, err);
+            emit(code, pc, 4);
+        } else if c == 47 { // '/'
+            unsafe { pos[0] = pos[0] + 1; }
+            compile_factor(src, len, pos, code, pc, err);
+            emit(code, pc, 5);
+        } else {
+            keep = false;
+        }
+    }
+}
+
+fn compile_expr(src: *u8, len: i64, pos: *mut i64, code: *mut i64, pc: *mut i64, err: *mut i64) -> void {
+    compile_term(src, len, pos, code, pc, err);
+    let mut keep: bool = true;
+    while keep {
+        unsafe { if err[0] != 0 { break; } }
+        let c: i64 = peek_ch(src, len, pos);
+        if c == 43 { // '+'
+            unsafe { pos[0] = pos[0] + 1; }
+            compile_term(src, len, pos, code, pc, err);
+            emit(code, pc, 2);
+        } else if c == 45 { // '-'
+            unsafe { pos[0] = pos[0] + 1; }
+            compile_term(src, len, pos, code, pc, err);
+            emit(code, pc, 3);
+        } else {
+            keep = false;
+        }
+    }
+}
+
+fn run_vm(code: *i64, code_len: i64) -> i64 {
+    let stack: *mut i64 = alloc_bytes(256 as usize) as *mut i64;
+    let mut sp: i64 = 0;
+    let mut ip: i64 = 0;
+    unsafe {
+        while ip < code_len {
+            let op: i64 = code[ip];
+            ip = ip + 1;
+            if op == 1 {
+                stack[sp] = code[ip];
+                ip = ip + 1;
+                sp = sp + 1;
+            } else if op == 2 {
+                sp = sp - 1;
+                let rhs: i64 = stack[sp];
+                stack[sp - 1] = stack[sp - 1] + rhs;
+            } else if op == 3 {
+                sp = sp - 1;
+                let rhs: i64 = stack[sp];
+                stack[sp - 1] = stack[sp - 1] - rhs;
+            } else if op == 4 {
+                sp = sp - 1;
+                let rhs: i64 = stack[sp];
+                stack[sp - 1] = stack[sp - 1] * rhs;
+            } else if op == 5 {
+                sp = sp - 1;
+                let rhs: i64 = stack[sp];
+                stack[sp - 1] = stack[sp - 1] / rhs;
+            } else {
+                break;
+            }
+        }
+    }
+    let mut res: i64 = 0;
+    if sp > 0 { unsafe { res = stack[0]; } }
+    free_bytes(stack as *mut u8);
+    return res;
+}
+
+fn main() -> i64 {
+    let buf: *mut u8 = alloc_bytes(16 as usize);
+    let pos: *mut i64 = alloc_bytes(8 as usize) as *mut i64;
+    let pc: *mut i64 = alloc_bytes(8 as usize) as *mut i64;
+    let err: *mut i64 = alloc_bytes(8 as usize) as *mut i64;
+    let code: *mut i64 = alloc_bytes(512 as usize) as *mut i64;
+
+    // "(2+3)*4" -> 20
+    unsafe {
+        buf[0] = 40 as u8; buf[1] = 50 as u8; buf[2] = 43 as u8; buf[3] = 51 as u8;
+        buf[4] = 41 as u8; buf[5] = 42 as u8; buf[6] = 52 as u8;
+        pos[0] = 0; pc[0] = 0; err[0] = 0;
+    }
+    compile_expr(buf as *u8, 7, pos, code, pc, err);
+    emit(code, pc, 9);
+    let mut len1: i64 = 0;
+    let mut e1: i64 = 0;
+    unsafe { len1 = pc[0]; e1 = err[0]; }
+    let v1: i64 = run_vm(code as *i64, len1);
+
+    // "2+3*4" -> 14
+    unsafe {
+        buf[0] = 50 as u8; buf[1] = 43 as u8; buf[2] = 51 as u8; buf[3] = 42 as u8; buf[4] = 52 as u8;
+        pos[0] = 0; pc[0] = 0; err[0] = 0;
+    }
+    compile_expr(buf as *u8, 5, pos, code, pc, err);
+    emit(code, pc, 9);
+    let mut len2: i64 = 0;
+    let mut e2: i64 = 0;
+    unsafe { len2 = pc[0]; e2 = err[0]; }
+    let v2: i64 = run_vm(code as *i64, len2);
+
+    free_bytes(buf);
+    free_bytes(pos as *mut u8);
+    free_bytes(pc as *mut u8);
+    free_bytes(err as *mut u8);
+    free_bytes(code as *mut u8);
+
+    if e1 == 0 && e2 == 0 && v1 == 20 && v2 == 14 {
+        println_i64(v1 + v2);
+        return 0;
+    }
+    return 1;
+}

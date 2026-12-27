@@ -1,0 +1,13 @@
+name: WORST CI
+on:
+  push:
+  pull_request:
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with warnings as errors
+        run: make clean all check
+      - name: Run conformance, safety, fuzz and LSP tests
+        run: make test

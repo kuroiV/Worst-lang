@@ -1,0 +1,266 @@
+#include "worst.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void emit_wasm_indent(FILE *f, int ind) {
+    for (int i = 0; i < ind; i++) fputs("  ", f);
+}
+
+static void emit_wasm_expr(FILE *f, const Expr *e) {
+    if (!e) {
+        fputs("(i64.const 0)", f);
+        return;
+    }
+    switch (e->kind) {
+        case EXPR_INT:
+            fprintf(f, "(i64.const %lld)", (long long)e->u.int_val);
+            break;
+        case EXPR_BOOL:
+            fprintf(f, "(i64.const %d)", e->u.bool_val ? 1 : 0);
+            break;
+        case EXPR_IDENT:
+            fprintf(f, "(local.get $%s)", e->u.ident.name);
+            break;
+        case EXPR_CAST:
+            emit_wasm_expr(f, e->u.cast.expr);
+            break;
+        case EXPR_UNARY:
+            if (e->u.unary.op == TOK_MINUS) {
+                fputs("(i64.sub (i64.const 0) ", f);
+                emit_wasm_expr(f, e->u.unary.rhs);
+                fputc(')', f);
+            } else {
+                emit_wasm_expr(f, e->u.unary.rhs);
+            }
+            break;
+        case EXPR_BINARY: {
+            const char *op = NULL;
+            switch (e->u.binary.op) {
+                case TOK_PLUS: op = "i64.add"; break;
+                case TOK_MINUS: op = "i64.sub"; break;
+                case TOK_STAR: op = "i64.mul"; break;
+                case TOK_SLASH: op = "i64.div_s"; break;
+                case TOK_PERCENT: op = "i64.rem_s"; break;
+                case TOK_AMP: op = "i64.and"; break;
+                case TOK_PIPE: op = "i64.or"; break;
+                case TOK_CARET: op = "i64.xor"; break;
+                case TOK_SHL: op = "i64.shl"; break;
+                case TOK_SHR: op = "i64.shr_s"; break;
+                case TOK_EQEQ: op = "i64.eq"; break;
+                case TOK_NEQ: op = "i64.ne"; break;
+                case TOK_LT: op = "i64.lt_s"; break;
+                case TOK_LE: op = "i64.le_s"; break;
+                case TOK_GT: op = "i64.gt_s"; break;
+                case TOK_GE: op = "i64.ge_s"; break;
+                default: op = "i64.add"; break;
+            }
+            fprintf(f, "(%s ", op);
+            emit_wasm_expr(f, e->u.binary.lhs);
+            fputc(' ', f);
+            emit_wasm_expr(f, e->u.binary.rhs);
+            fputc(')', f);
+            break;
+        }
+        case EXPR_CALL: {
+            const char *cname = e->u.call.resolved_name
+                                    ? e->u.call.resolved_name
+                                    : (e->u.call.callee && e->u.call.callee->kind == EXPR_IDENT
+                                           ? e->u.call.callee->u.ident.name
+                                           : "unknown");
+            fprintf(f, "(call $%s", cname);
+            for (size_t i = 0; i < e->u.call.arg_count; i++) {
+                fputc(' ', f);
+                emit_wasm_expr(f, e->u.call.args[i]);
+            }
+            fputc(')', f);
+            break;
+        }
+        case EXPR_ASSIGN: {
+            if (e->u.assign.lhs && e->u.assign.lhs->kind == EXPR_IDENT) {
+                fprintf(f, "(local.set $%s ", e->u.assign.lhs->u.ident.name);
+                emit_wasm_expr(f, e->u.assign.rhs);
+                fputc(')', f);
+            } else {
+                emit_wasm_expr(f, e->u.assign.rhs);
+            }
+            break;
+        }
+        default:
+            fputs("(i64.const 0)", f);
+            break;
+    }
+}
+
+static void collect_locals(const Stmt *st, const char **names, size_t *count, size_t max_n) {
+    if (!st) return;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) collect_locals(st->u.block.stmts[i], names, count, max_n);
+            break;
+        case STMT_LET: {
+            int dup = 0;
+            for (size_t i = 0; i < *count; i++) {
+                if (strcmp(names[i], st->u.let.name) == 0) { dup = 1; break; }
+            }
+            if (!dup && *count < max_n) names[(*count)++] = st->u.let.name;
+            break;
+        }
+        case STMT_IF:
+            collect_locals(st->u.ifs.then_br, names, count, max_n);
+            collect_locals(st->u.ifs.else_br, names, count, max_n);
+            break;
+        case STMT_WHILE:
+            collect_locals(st->u.whiles.body, names, count, max_n);
+            break;
+        case STMT_FOR: {
+            int dup = 0;
+            for (size_t i = 0; i < *count; i++) {
+                if (strcmp(names[i], st->u.fors.var) == 0) { dup = 1; break; }
+            }
+            if (!dup && *count < max_n) names[(*count)++] = st->u.fors.var;
+            collect_locals(st->u.fors.body, names, count, max_n);
+            break;
+        }
+        case STMT_UNSAFE:
+            collect_locals(st->u.unsafe_blk.body, names, count, max_n);
+            break;
+        default:
+            break;
+    }
+}
+
+static void emit_wasm_stmt(FILE *f, const Stmt *st, int ind) {
+    if (!st) return;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) {
+                emit_wasm_stmt(f, st->u.block.stmts[i], ind);
+            }
+            break;
+        case STMT_LET:
+            if (st->u.let.init) {
+                emit_wasm_indent(f, ind);
+                fprintf(f, "(local.set $%s ", st->u.let.name);
+                emit_wasm_expr(f, st->u.let.init);
+                fputs(")\n", f);
+            }
+            break;
+        case STMT_EXPR:
+            emit_wasm_indent(f, ind);
+            emit_wasm_expr(f, st->u.expr.expr);
+            fputc('\n', f);
+            break;
+        case STMT_RETURN:
+            emit_wasm_indent(f, ind);
+            if (st->u.ret.expr) {
+                fputs("(return ", f);
+                emit_wasm_expr(f, st->u.ret.expr);
+                fputs(")\n", f);
+            } else {
+                fputs("(return)\n", f);
+            }
+            break;
+        case STMT_IF:
+            emit_wasm_indent(f, ind);
+            fputs("(if ", f);
+            emit_wasm_expr(f, st->u.ifs.cond);
+            fputc('\n', f);
+            emit_wasm_indent(f, ind + 1);
+            fputs("(then\n", f);
+            emit_wasm_stmt(f, st->u.ifs.then_br, ind + 2);
+            emit_wasm_indent(f, ind + 1);
+            fputs(")\n", f);
+            if (st->u.ifs.else_br) {
+                emit_wasm_indent(f, ind + 1);
+                fputs("(else\n", f);
+                emit_wasm_stmt(f, st->u.ifs.else_br, ind + 2);
+                emit_wasm_indent(f, ind + 1);
+                fputs(")\n", f);
+            }
+            emit_wasm_indent(f, ind);
+            fputs(")\n", f);
+            break;
+        case STMT_FOR:
+            emit_wasm_indent(f, ind);
+            fprintf(f, "(local.set $%s ", st->u.fors.var);
+            emit_wasm_expr(f, st->u.fors.lo);
+            fputs(")\n", f);
+            emit_wasm_indent(f, ind);
+            fputs("(block $exit\n", f);
+            emit_wasm_indent(f, ind + 1);
+            fputs("(loop $hdr\n", f);
+            emit_wasm_indent(f, ind + 2);
+            fprintf(f, "(br_if $exit (i64.ge_s (local.get $%s) ", st->u.fors.var);
+            emit_wasm_expr(f, st->u.fors.hi);
+            fputs("))\n", f);
+            emit_wasm_stmt(f, st->u.fors.body, ind + 2);
+            emit_wasm_indent(f, ind + 2);
+            fprintf(f, "(local.set $%s (i64.add (local.get $%s) (i64.const 1)))\n", st->u.fors.var, st->u.fors.var);
+            emit_wasm_indent(f, ind + 2);
+            fputs("(br $hdr)\n", f);
+            emit_wasm_indent(f, ind + 1);
+            fputs(")\n", f);
+            emit_wasm_indent(f, ind);
+            fputs(")\n", f);
+            break;
+        case STMT_WHILE:
+            emit_wasm_indent(f, ind);
+            fputs("(block $wexit\n", f);
+            emit_wasm_indent(f, ind + 1);
+            fputs("(loop $whdr\n", f);
+            emit_wasm_indent(f, ind + 2);
+            fputs("(br_if $wexit (i64.eqz ", f);
+            emit_wasm_expr(f, st->u.whiles.cond);
+            fputs("))\n", f);
+            emit_wasm_stmt(f, st->u.whiles.body, ind + 2);
+            emit_wasm_indent(f, ind + 2);
+            fputs("(br $whdr)\n", f);
+            emit_wasm_indent(f, ind + 1);
+            fputs(")\n", f);
+            emit_wasm_indent(f, ind);
+            fputs(")\n", f);
+            break;
+        case STMT_UNSAFE:
+            emit_wasm_stmt(f, st->u.unsafe_blk.body, ind);
+            break;
+        default:
+            break;
+    }
+}
+
+bool codegen_wasm(const Program *prog, const char *out_wat_path) {
+    FILE *f = fopen(out_wat_path, "w");
+    if (!f) return false;
+
+    fprintf(f, ";; Generated by WORST %s WebAssembly Text (WAT) backend\n", WORST_VERSION);
+    fprintf(f, "(module\n");
+    fprintf(f, "  (import \"worst_env\" \"println_i64\" (func $println_i64 (param i64)))\n");
+    fprintf(f, "  (memory (export \"memory\") 1)\n");
+
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *fn = &prog->fns[i];
+        if (fn->is_extern || !fn->body) continue;
+        fprintf(f, "  (func $%s (export \"%s\")", fn->name, fn->name);
+        for (size_t p = 0; p < fn->param_count; p++) {
+            fprintf(f, " (param $%s i64)", fn->params[p].name);
+        }
+        bool is_void = (fn->ret_type && fn->ret_type->kind == TY_VOID);
+        if (!is_void) fputs(" (result i64)", f);
+        fputc('\n', f);
+
+        const char *locals[64];
+        size_t lcount = 0;
+        collect_locals(fn->body, locals, &lcount, 64);
+        for (size_t l = 0; l < lcount; l++) {
+            fprintf(f, "    (local $%s i64)\n", locals[l]);
+        }
+        emit_wasm_stmt(f, fn->body, 2);
+        if (!is_void) fputs("    (i64.const 0)\n", f);
+        fputs("  )\n", f);
+    }
+
+    fprintf(f, ")\n");
+    fclose(f);
+    return true;
+}

@@ -1,0 +1,126 @@
+module map;
+
+own struct HashMapI64 {
+    keys: *mut i64,
+    vals: *mut i64,
+    used: *mut u8,
+    cap: usize,
+    len: usize,
+}
+
+fn hash_i64(k: i64) -> u64 {
+    let mut h: u64 = 14695981039346656037 as u64;
+    let prime: u64 = 1099511628211 as u64;
+    let mut x: u64 = k as u64;
+    for i in 0..8 {
+        let b: u64 = x & (255 as u64);
+        h = (h ^ b) * prime;
+        x = x >> 8;
+    }
+    return h;
+}
+
+impl HashMapI64 {
+    pub fn rehash(self: &mut HashMapI64, new_cap: usize) -> void {
+        let old_keys: *mut i64 = self.keys;
+        let old_vals: *mut i64 = self.vals;
+        let old_used: *mut u8 = self.used;
+        let old_cap: usize = self.cap;
+
+        self.keys = alloc_bytes(new_cap * (8 as usize)) as *mut i64;
+        self.vals = alloc_bytes(new_cap * (8 as usize)) as *mut i64;
+        self.used = alloc_bytes(new_cap);
+        self.cap = new_cap;
+        self.len = 0 as usize;
+
+        unsafe {
+            for i in 0..(old_cap as i64) {
+                if old_used[i] != (0 as u8) {
+                    self.insert(old_keys[i], old_vals[i]);
+                }
+            }
+        }
+        if (old_keys as usize) != (0 as usize) {
+            free_bytes(old_keys as *mut u8);
+            free_bytes(old_vals as *mut u8);
+            free_bytes(old_used);
+        }
+    }
+
+    pub fn insert(self: &mut HashMapI64, key: i64, val: i64) -> void {
+        if (self.len + (1 as usize)) * (10 as usize) >= self.cap * (7 as usize) {
+            let mut next_cap: usize = self.cap * (2 as usize);
+            if next_cap < (16 as usize) { next_cap = 16 as usize; }
+            self.rehash(next_cap);
+        }
+        let mask: u64 = (self.cap - (1 as usize)) as u64;
+        let mut idx: usize = (hash_i64(key) & mask) as usize;
+        unsafe {
+            while self.used[idx as i64] != (0 as u8) {
+                if self.keys[idx as i64] == key {
+                    self.vals[idx as i64] = val;
+                    return;
+                }
+                idx = ((idx + (1 as usize)) as u64 & mask) as usize;
+            }
+            self.used[idx as i64] = 1 as u8;
+            self.keys[idx as i64] = key;
+            self.vals[idx as i64] = val;
+        }
+        self.len = self.len + (1 as usize);
+    }
+
+    pub fn contains(self: &HashMapI64, key: i64) -> bool {
+        if self.cap == (0 as usize) { return false; }
+        let mask: u64 = (self.cap - (1 as usize)) as u64;
+        let mut idx: usize = (hash_i64(key) & mask) as usize;
+        unsafe {
+            while self.used[idx as i64] != (0 as u8) {
+                if self.keys[idx as i64] == key {
+                    return true;
+                }
+                idx = ((idx + (1 as usize)) as u64 & mask) as usize;
+            }
+        }
+        return false;
+    }
+
+    pub fn get_or(self: &HashMapI64, key: i64, fallback: i64) -> i64 {
+        if self.cap == (0 as usize) { return fallback; }
+        let mask: u64 = (self.cap - (1 as usize)) as u64;
+        let mut idx: usize = (hash_i64(key) & mask) as usize;
+        unsafe {
+            while self.used[idx as i64] != (0 as u8) {
+                if self.keys[idx as i64] == key {
+                    return self.vals[idx as i64];
+                }
+                idx = ((idx + (1 as usize)) as u64 & mask) as usize;
+            }
+        }
+        return fallback;
+    }
+
+    pub fn destroy(self: &mut HashMapI64) -> void {
+        if (self.keys as usize) != (0 as usize) {
+            free_bytes(self.keys as *mut u8);
+            free_bytes(self.vals as *mut u8);
+            free_bytes(self.used);
+        }
+        self.keys = 0 as *mut i64;
+        self.vals = 0 as *mut i64;
+        self.used = 0 as *mut u8;
+        self.cap = 0 as usize;
+        self.len = 0 as usize;
+    }
+}
+
+pub fn map_i64_new() -> HashMapI64 {
+    let cap: usize = 16 as usize;
+    return HashMapI64 {
+        keys: alloc_bytes(cap * (8 as usize)) as *mut i64,
+        vals: alloc_bytes(cap * (8 as usize)) as *mut i64,
+        used: alloc_bytes(cap),
+        cap: cap,
+        len: 0 as usize,
+    };
+}

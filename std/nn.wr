@@ -1,0 +1,188 @@
+module nn;
+
+pub fn relu_inplace(x: *mut f64, n: usize) -> void {
+    unsafe {
+        for i in 0..(n as i64) {
+            if x[i] < 0.0 {
+                x[i] = 0.0;
+            }
+        }
+    }
+}
+
+pub fn relu_backward(x: *f64, dout: *f64, dx: *mut f64, n: usize) -> void {
+    unsafe {
+        for i in 0..(n as i64) {
+            if x[i] > 0.0 {
+                dx[i] = dout[i];
+            } else {
+                dx[i] = 0.0;
+            }
+        }
+    }
+}
+
+pub fn dense_forward(x: *f64, w: *f64, b: *f64, out: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    let ind: i64 = in_dim as i64;
+    let outd: i64 = out_dim as i64;
+    unsafe {
+        for o in 0..outd {
+            let mut acc: f64 = b[o];
+            let row: i64 = o * ind;
+            for i in 0..ind {
+                acc = acc + w[row + i] * x[i];
+            }
+            out[o] = acc;
+        }
+    }
+}
+
+pub fn dense_backward_w(x: *f64, dout: *f64, dw: *mut f64, db: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    let ind: i64 = in_dim as i64;
+    let outd: i64 = out_dim as i64;
+    unsafe {
+        for o in 0..outd {
+            let g: f64 = dout[o];
+            db[o] = db[o] + g;
+            let row: i64 = o * ind;
+            for i in 0..ind {
+                dw[row + i] = dw[row + i] + g * x[i];
+            }
+        }
+    }
+}
+
+pub fn dense_backward_x(w: *f64, dout: *f64, dx: *mut f64, in_dim: usize, out_dim: usize) -> void {
+    let ind: i64 = in_dim as i64;
+    let outd: i64 = out_dim as i64;
+    unsafe {
+        for i in 0..ind {
+            dx[i] = 0.0;
+        }
+        for o in 0..outd {
+            let g: f64 = dout[o];
+            let row: i64 = o * ind;
+            for i in 0..ind {
+                dx[i] = dx[i] + w[row + i] * g;
+            }
+        }
+    }
+}
+
+pub fn sgd_step(param: *mut f64, grad: *mut f64, n: usize, lr: f64) -> void {
+    unsafe {
+        for i in 0..(n as i64) {
+            param[i] = param[i] - lr * grad[i];
+            grad[i] = 0.0;
+        }
+    }
+}
+
+pub fn softmax_inplace(x: *mut f64, n: usize) -> void {
+    let len: i64 = n as i64;
+    if len <= 0 { return; }
+    unsafe {
+        let mut mx: f64 = x[0];
+        for i in 1..len {
+            if x[i] > mx { mx = x[i]; }
+        }
+        let mut sum: f64 = 0.0;
+        for i in 0..len {
+            let e: f64 = worst_exp_f64(x[i] - mx);
+            x[i] = e;
+            sum = sum + e;
+        }
+        for i in 0..len {
+            x[i] = x[i] / sum;
+        }
+    }
+}
+
+pub fn layer_norm_inplace(x: *mut f64, n: usize, eps: f64) -> void {
+    let len: i64 = n as i64;
+    if len <= 0 { return; }
+    let inv_n: f64 = 1.0 / (len as f64);
+    unsafe {
+        let mut mean: f64 = 0.0;
+        for i in 0..len {
+            mean = mean + x[i];
+        }
+        mean = mean * inv_n;
+        let mut var: f64 = 0.0;
+        for i in 0..len {
+            let d: f64 = x[i] - mean;
+            var = var + d * d;
+        }
+        let denom: f64 = worst_sqrt_f64(var * inv_n + eps);
+        for i in 0..len {
+            x[i] = (x[i] - mean) / denom;
+        }
+    }
+}
+
+pub fn argmax_f64(x: *f64, n: usize) -> i64 {
+    let len: i64 = n as i64;
+    if len <= 0 { return -1; }
+    unsafe {
+        let mut best_i: i64 = 0;
+        let mut best_v: f64 = x[0];
+        for i in 1..len {
+            if x[i] > best_v {
+                best_v = x[i];
+                best_i = i;
+            }
+        }
+        return best_i;
+    }
+}
+
+pub fn mse_loss(pred: *f64, target: *f64, n: usize) -> f64 {
+    let len: i64 = n as i64;
+    if len <= 0 { return 0.0; }
+    let mut acc: f64 = 0.0;
+    unsafe {
+        for i in 0..len {
+            let d: f64 = pred[i] - target[i];
+            acc = acc + d * d;
+        }
+    }
+    return acc / (len as f64);
+}
+
+pub fn mse_loss_grad(pred: *f64, target: *f64, dpred: *mut f64, n: usize) -> f64 {
+    let len: i64 = n as i64;
+    if len <= 0 { return 0.0; }
+    let scale: f64 = 2.0 / (len as f64);
+    let mut acc: f64 = 0.0;
+    unsafe {
+        for i in 0..len {
+            let d: f64 = pred[i] - target[i];
+            acc = acc + d * d;
+            dpred[i] = scale * d;
+        }
+    }
+    return acc / (len as f64);
+}
+
+pub fn adam_step_scalar(param: *mut f64, grad: *mut f64, m: *mut f64, v: *mut f64, lr: f64, step: i64) -> void {
+    let beta1: f64 = 0.9;
+    let beta2: f64 = 0.999;
+    let eps: f64 = 0.00000001;
+    let mut b1t: f64 = 1.0;
+    let mut b2t: f64 = 1.0;
+    for k in 0..step {
+        b1t = b1t * beta1;
+        b2t = b2t * beta2;
+    }
+    unsafe {
+        let g: f64 = grad[0];
+        let m_new: f64 = beta1 * m[0] + (1.0 - beta1) * g;
+        let v_new: f64 = beta2 * v[0] + (1.0 - beta2) * g * g;
+        m[0] = m_new;
+        v[0] = v_new;
+        let m_hat: f64 = m_new / (1.0 - b1t);
+        let v_hat: f64 = v_new / (1.0 - b2t);
+        param[0] = param[0] - lr * m_hat / (worst_sqrt_f64(v_hat) + eps);
+        grad[0] = 0.0;
+    }
+}

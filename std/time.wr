@@ -1,0 +1,18 @@
+module time;
+
+pub fn now_ns() -> u64 {
+    return clock_ns();
+}
+
+pub fn now_ms() -> u64 {
+    return clock_ns() / (1000000 as u64);
+}
+
+pub fn elapsed_us(start_ns: u64, end_ns: u64) -> u64 {
+    if end_ns < start_ns { return 0 as u64; }
+    return (end_ns - start_ns) / (1000 as u64);
+}
+
+pub fn sleep_ms(ms: i64) -> void {
+    worst_sleep_ms(ms);
+}

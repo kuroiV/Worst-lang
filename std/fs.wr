@@ -1,0 +1,21 @@
+module fs;
+
+pub fn exists(path: str) -> bool {
+    return fs_exists(path) != 0;
+}
+
+pub fn size(path: str) -> i64 {
+    return fs_size(path);
+}
+
+pub fn write_bytes(path: str, buf: *u8, len: usize) -> i64 {
+    return fs_write_bytes(path, buf, len);
+}
+
+pub fn read_bytes(path: str, buf: *mut u8, max_len: usize) -> i64 {
+    return fs_read_bytes(path, buf, max_len);
+}
+
+pub fn remove(path: str) -> i64 {
+    return fs_remove(path);
+}

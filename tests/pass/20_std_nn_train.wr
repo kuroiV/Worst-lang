@@ -1,0 +1,63 @@
+module main;
+import nn;
+
+fn main() -> i64 {
+    let x: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let target: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let w: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let b: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let pred: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dpred: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dx: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dw: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let db: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let ln: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+
+    unsafe {
+        x[0] = 2.0;
+        target[0] = 7.0;
+        w[0] = 0.5;
+        b[0] = 0.0;
+        dw[0] = 0.0;
+        db[0] = 0.0;
+        ln[0] = 1.0; ln[1] = 2.0; ln[2] = 3.0; ln[3] = 4.0;
+    }
+
+    dense_forward(x as *f64, w as *f64, b as *f64, pred, 1 as usize, 1 as usize);
+    let initial_loss: f64 = mse_loss(pred as *f64, target as *f64, 1 as usize);
+    let mut final_loss: f64 = initial_loss;
+
+    for epoch in 0..80 {
+        dense_forward(x as *f64, w as *f64, b as *f64, pred, 1 as usize, 1 as usize);
+        let l: f64 = mse_loss_grad(pred as *f64, target as *f64, dpred, 1 as usize);
+        dense_backward_w(x as *f64, dpred as *f64, dw, db, 1 as usize, 1 as usize);
+        dense_backward_x(w as *f64, dpred as *f64, dx, 1 as usize, 1 as usize);
+        sgd_step(w, dw, 1 as usize, 0.05);
+        sgd_step(b, db, 1 as usize, 0.05);
+        final_loss = l;
+    }
+
+    layer_norm_inplace(ln, 4 as usize, 0.000001);
+
+    let mut ok: bool = false;
+    unsafe {
+        ok = initial_loss > 30.0 && final_loss < 0.001 && ln[0] < -1.0 && ln[3] > 1.0;
+    }
+
+    free_bytes(x as *mut u8);
+    free_bytes(target as *mut u8);
+    free_bytes(w as *mut u8);
+    free_bytes(b as *mut u8);
+    free_bytes(pred as *mut u8);
+    free_bytes(dpred as *mut u8);
+    free_bytes(dx as *mut u8);
+    free_bytes(dw as *mut u8);
+    free_bytes(db as *mut u8);
+    free_bytes(ln as *mut u8);
+
+    if ok {
+        println_i64(20);
+        return 0;
+    }
+    return 1;
+}

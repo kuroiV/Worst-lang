@@ -1,0 +1,40 @@
+module sync;
+
+own struct AtomicI64 {
+    cell: *mut i64,
+}
+
+impl AtomicI64 {
+    pub fn load(self: &AtomicI64) -> i64 {
+        return atomic_load_i64(self.cell as *i64);
+    }
+
+    pub fn store(self: &mut AtomicI64, val: i64) -> void {
+        atomic_store_i64(self.cell, val);
+    }
+
+    pub fn fetch_add(self: &mut AtomicI64, delta: i64) -> i64 {
+        return atomic_add_i64(self.cell, delta);
+    }
+
+    pub fn compare_exchange(self: &mut AtomicI64, expected: i64, desired: i64) -> bool {
+        return atomic_cas_i64(self.cell, expected, desired) != 0;
+    }
+
+    pub fn destroy(self: &mut AtomicI64) -> void {
+        if (self.cell as usize) != (0 as usize) {
+            free_bytes(self.cell as *mut u8);
+            self.cell = 0 as *mut i64;
+        }
+    }
+}
+
+pub fn atomic_i64_new(initial: i64) -> AtomicI64 {
+    let p: *mut i64 = alloc_bytes(8 as usize) as *mut i64;
+    atomic_store_i64(p, initial);
+    return AtomicI64 { cell: p };
+}
+
+pub fn cpu_count() -> i64 {
+    return num_cpus();
+}

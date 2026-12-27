@@ -1,0 +1,25 @@
+module net;
+
+pub fn listen_loopback(port: i64) -> i64 {
+    return tcp_listen(port);
+}
+
+pub fn accept_conn(listen_fd: i64) -> i64 {
+    return tcp_accept(listen_fd);
+}
+
+pub fn connect_loopback(port: i64) -> i64 {
+    return tcp_connect_loopback(port);
+}
+
+pub fn send_bytes(fd: i64, buf: *u8, len: usize) -> i64 {
+    return net_send(fd, buf, len);
+}
+
+pub fn recv_bytes(fd: i64, buf: *mut u8, max_len: usize) -> i64 {
+    return net_recv(fd, buf, max_len);
+}
+
+pub fn close_fd(fd: i64) -> i64 {
+    return net_close(fd);
+}

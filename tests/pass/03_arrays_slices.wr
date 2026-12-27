@@ -1,0 +1,23 @@
+module main;
+
+fn sum_slice(s: []i64) -> i64 {
+    let mut total: i64 = 0;
+    let n: i64 = s.len as i64;
+    let mut i: i64 = 0;
+    while i < n {
+        total += s[i];
+        i += 1;
+    }
+    return total;
+}
+
+fn main() -> i64 {
+    let arr: [5]i64 = [10, 20, 30, 40, 50];
+    let sl: []i64 = arr[1..4];
+    let s: i64 = sum_slice(sl);
+    if s == 90 && sl.len == 3 {
+        println_i64(s);
+        return 0;
+    }
+    return 1;
+}

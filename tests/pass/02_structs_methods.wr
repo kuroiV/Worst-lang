@@ -1,0 +1,30 @@
+module main;
+
+struct Vec2 {
+    x: i64,
+    y: i64,
+}
+
+impl Vec2 {
+    fn dot(self: &Vec2, other: &Vec2) -> i64 {
+        return self.x * other.x + self.y * other.y;
+    }
+
+    fn scale(self: &mut Vec2, k: i64) -> void {
+        self.x = self.x * k;
+        self.y = self.y * k;
+    }
+}
+
+fn main() -> i64 {
+    let mut a = Vec2 { x: 3, y: 4 };
+    let b = Vec2 { x: 2, y: 5 };
+    a.scale(2);
+    let d: i64 = a.dot(&b);
+    defer println_str("defer ok");
+    if d == 52 {
+        println_i64(d);
+        return 0;
+    }
+    return 1;
+}

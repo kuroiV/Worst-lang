@@ -1,0 +1,114 @@
+module json;
+
+own struct JsonBuf {
+    data: *mut u8,
+    len: usize,
+    cap: usize,
+    count: usize,
+}
+
+impl JsonBuf {
+    fn ensure(self: &mut JsonBuf, extra: usize) -> void {
+        let need: usize = self.len + extra;
+        if need <= self.cap { return; }
+        let mut ncap: usize = self.cap * (2 as usize);
+        if ncap < need { ncap = need + (64 as usize); }
+        let nd: *mut u8 = alloc_bytes(ncap);
+        unsafe {
+            for i in 0..(self.len as i64) {
+                nd[i] = self.data[i];
+            }
+        }
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data);
+        }
+        self.data = nd;
+        self.cap = ncap;
+    }
+
+    pub fn push_byte(self: &mut JsonBuf, b: u8) -> void {
+        self.ensure(1 as usize);
+        unsafe {
+            self.data[self.len as i64] = b;
+        }
+        self.len = self.len + (1 as usize);
+    }
+
+    pub fn push_raw(self: &mut JsonBuf, ptr: *u8, n: usize) -> void {
+        self.ensure(n);
+        unsafe {
+            for i in 0..(n as i64) {
+                self.data[(self.len as i64) + i] = ptr[i];
+            }
+        }
+        self.len = self.len + n;
+    }
+
+    pub fn begin_obj(self: &mut JsonBuf) -> void {
+        self.push_byte(123 as u8); // '{'
+        self.count = 0 as usize;
+    }
+
+    pub fn end_obj(self: &mut JsonBuf) -> void {
+        self.push_byte(125 as u8); // '}'
+    }
+
+    pub fn comma_if_needed(self: &mut JsonBuf) -> void {
+        if self.count > (0 as usize) {
+            self.push_byte(44 as u8); // ','
+        }
+        self.count = self.count + (1 as usize);
+    }
+
+    pub fn push_i64(self: &mut JsonBuf, val: i64) -> void {
+        let mut v: i64 = val;
+        if v < 0 {
+            self.push_byte(45 as u8); // '-'
+            v = -v;
+        }
+        if v == 0 {
+            self.push_byte(48 as u8);
+            return;
+        }
+        let tmp: *mut u8 = alloc_bytes(24 as usize);
+        let mut n: i64 = 0;
+        unsafe {
+            while v > 0 {
+                let d: i64 = v % 10;
+                tmp[n] = (48 + d) as u8;
+                n = n + 1;
+                v = v / 10;
+            }
+            for i in 0..n {
+                self.push_byte(tmp[n - 1 - i]);
+            }
+        }
+        free_bytes(tmp);
+    }
+
+    pub fn byte_at(self: &JsonBuf, idx: usize) -> u8 {
+        unsafe {
+            return self.data[idx as i64];
+        }
+    }
+
+    pub fn destroy(self: &mut JsonBuf) -> void {
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data);
+            self.data = 0 as *mut u8;
+        }
+        self.len = 0 as usize;
+        self.cap = 0 as usize;
+        self.count = 0 as usize;
+    }
+}
+
+pub fn json_buf_new() -> JsonBuf {
+    let cap: usize = 64 as usize;
+    return JsonBuf {
+        data: alloc_bytes(cap),
+        len: 0 as usize,
+        cap: cap,
+        count: 0 as usize,
+    };
+}

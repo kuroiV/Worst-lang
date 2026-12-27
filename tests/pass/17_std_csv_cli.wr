@@ -1,0 +1,42 @@
+module main;
+import csv;
+import cli;
+
+fn main() -> i64 {
+    // 1. Test std/csv
+    let mut cb: CsvBuf = csv_buf_new();
+    cb.push_i64(1);
+    cb.push_i64(250);
+    cb.push_i64(-9);
+    cb.end_row();
+    cb.push_i64(2);
+    cb.push_i64(0);
+    cb.push_i64(42);
+    cb.end_row();
+    let rows: usize = cb.count_rows();
+    let clen: usize = cb.len;
+    cb.destroy();
+    println_i64(rows as i64);
+    println_i64(clen as i64); // "1,250,-9\n2,0,42\n" = 16 bytes
+
+    // 2. Test std/cli
+    let num: *mut u8 = alloc_bytes(8 as usize);
+    let num2: *mut u8 = alloc_bytes(8 as usize);
+    unsafe {
+        num[0] = 45 as u8; // '-'
+        num[1] = 49 as u8; // '1'
+        num[2] = 51 as u8; // '3'
+        num[3] = 55 as u8; // '7'
+        num2[0] = 45 as u8;
+        num2[1] = 49 as u8;
+        num2[2] = 51 as u8;
+        num2[3] = 55 as u8;
+    }
+    let parsed: i64 = parse_i64_bytes(num as *u8, 4 as usize, 0);
+    let same: bool = eq_bytes(num as *u8, num2 as *u8, 4 as usize);
+    free_bytes(num);
+    free_bytes(num2);
+    println_i64(parsed);
+    if same { println_i64(1); } else { println_i64(0); }
+    return 0;
+}

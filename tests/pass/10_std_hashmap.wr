@@ -1,0 +1,28 @@
+module main;
+
+import map;
+
+fn main() -> i64 {
+    let mut m: HashMapI64 = map_i64_new();
+    for i in 1..51 {
+        m.insert(i * 3, i * 100);
+    }
+    /* overwrite existing key */
+    m.insert(9, 777);
+
+    let mut acc: i64 = 0;
+    acc += m.get_or(3, -1);     /* 100 */
+    acc += m.get_or(9, -1);     /* 777 (overwritten) */
+    acc += m.get_or(150, -1);   /* 5000 */
+    acc += m.get_or(999, 42);   /* 42 (missing fallback) */
+    if m.contains(30) {
+        acc += 1;
+    }
+    if !m.contains(31) {
+        acc += 2;
+    }
+    acc += m.len as i64;        /* 50 */
+    m.destroy();
+    println_i64(acc);
+    return 0;
+}

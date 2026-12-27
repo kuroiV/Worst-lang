@@ -1,0 +1,82 @@
+module vec;
+
+own struct VecI64 {
+    data: *mut i64,
+    len: usize,
+    cap: usize,
+}
+
+impl VecI64 {
+    pub fn push(self: &mut VecI64, val: i64) -> void {
+        if self.len >= self.cap {
+            let mut new_cap: usize = self.cap * (2 as usize);
+            if self.cap == (0 as usize) { new_cap = 8 as usize; }
+            let new_buf: *mut i64 = alloc_bytes(new_cap * (8 as usize)) as *mut i64;
+            unsafe {
+                for i in 0..(self.len as i64) {
+                    new_buf[i] = self.data[i];
+                }
+            }
+            if (self.data as usize) != (0 as usize) {
+                free_bytes(self.data as *mut u8);
+            }
+            self.data = new_buf;
+            self.cap = new_cap;
+        }
+        unsafe {
+            self.data[self.len as i64] = val;
+        }
+        self.len = self.len + (1 as usize);
+    }
+
+    pub fn pop(self: &mut VecI64) -> i64 {
+        if self.len == (0 as usize) {
+            panic("VecI64::pop on empty vector");
+        }
+        self.len = self.len - (1 as usize);
+        unsafe {
+            return self.data[self.len as i64];
+        }
+    }
+
+    pub fn get(self: &VecI64, idx: usize) -> i64 {
+        if idx >= self.len {
+            panic("VecI64::get index out of bounds");
+        }
+        unsafe {
+            return self.data[idx as i64];
+        }
+    }
+
+    pub fn set(self: &mut VecI64, idx: usize, val: i64) -> void {
+        if idx >= self.len {
+            panic("VecI64::set index out of bounds");
+        }
+        unsafe {
+            self.data[idx as i64] = val;
+        }
+    }
+
+    pub fn clear(self: &mut VecI64) -> void {
+        self.len = 0 as usize;
+    }
+
+    pub fn destroy(self: &mut VecI64) -> void {
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data as *mut u8);
+        }
+        self.data = 0 as *mut i64;
+        self.len = 0 as usize;
+        self.cap = 0 as usize;
+    }
+}
+
+pub fn vec_i64_new(initial_cap: usize) -> VecI64 {
+    let mut cap: usize = initial_cap;
+    if cap == (0 as usize) { cap = 8 as usize; }
+    return VecI64 {
+        data: alloc_bytes(cap * (8 as usize)) as *mut i64,
+        len: 0 as usize,
+        cap: cap,
+    };
+}

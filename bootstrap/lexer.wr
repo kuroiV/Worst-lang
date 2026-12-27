@@ -1,0 +1,74 @@
+module main;
+
+// Self-hosting Stage 0.1 prototype: WORST lexer written in WORST.
+// Classifies bytes into identifiers/keywords, integer literals, whitespace, and punctuation.
+
+fn is_alpha(c: u8) -> bool {
+    let v: i64 = c as i64;
+    if v >= 97 && v <= 122 { return true; }
+    if v >= 65 && v <= 90 { return true; }
+    if v == 95 { return true; }
+    return false;
+}
+
+fn is_digit(c: u8) -> bool {
+    let v: i64 = c as i64;
+    return v >= 48 && v <= 57;
+}
+
+fn is_space(c: u8) -> bool {
+    let v: i64 = c as i64;
+    return v == 32 || v == 9 || v == 10 || v == 13;
+}
+
+fn count_tokens(src: *u8, len: i64) -> i64 {
+    let mut i: i64 = 0;
+    let mut toks: i64 = 0;
+    unsafe {
+        while i < len {
+            let c: u8 = src[i];
+            if is_space(c) {
+                i = i + 1;
+            } else if is_alpha(c) {
+                toks = toks + 1;
+                i = i + 1;
+                while i < len && (is_alpha(src[i]) || is_digit(src[i])) {
+                    i = i + 1;
+                }
+            } else if is_digit(c) {
+                toks = toks + 1;
+                i = i + 1;
+                while i < len && is_digit(src[i]) {
+                    i = i + 1;
+                }
+            } else {
+                toks = toks + 1;
+                i = i + 1;
+            }
+        }
+    }
+    return toks;
+}
+
+fn main() -> i64 {
+    // Sample WORST snippet: "let x = 42;" -> tokens: let, x, =, 42, ; (5 tokens)
+    let buf: *mut u8 = alloc_bytes(11 as usize);
+    unsafe {
+        buf[0]  = 108 as u8; // l
+        buf[1]  = 101 as u8; // e
+        buf[2]  = 116 as u8; // t
+        buf[3]  = 32 as u8;  // ' '
+        buf[4]  = 120 as u8; // x
+        buf[5]  = 32 as u8;  // ' '
+        buf[6]  = 61 as u8;  // =
+        buf[7]  = 32 as u8;  // ' '
+        buf[8]  = 52 as u8;  // 4
+        buf[9]  = 50 as u8;  // 2
+        buf[10] = 59 as u8;  // ;
+    }
+    let n: i64 = count_tokens(buf as *u8, 11);
+    free_bytes(buf);
+    println_i64(n);
+    if n == 5 { return 0; }
+    return 1;
+}

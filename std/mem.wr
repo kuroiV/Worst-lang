@@ -1,0 +1,35 @@
+module mem;
+
+own struct Arena {
+    base: *mut u8,
+    cap: usize,
+    offset: usize,
+}
+
+impl Arena {
+    pub fn alloc(self: &mut Arena, size: usize) -> *mut u8 {
+        let aligned: usize = (size + (7 as usize)) & (~(7 as usize));
+        if self.offset + aligned > self.cap {
+            panic("Arena out of memory");
+        }
+        let cur: usize = self.offset;
+        self.offset = cur + aligned;
+        return ((self.base as usize) + cur) as *mut u8;
+    }
+
+    pub fn reset(self: &mut Arena) -> void {
+        self.offset = 0 as usize;
+    }
+
+    pub fn destroy(self: &mut Arena) -> void {
+        free_bytes(self.base);
+    }
+}
+
+pub fn arena_new(cap: usize) -> Arena {
+    return Arena {
+        base: alloc_bytes(cap),
+        cap: cap,
+        offset: 0 as usize,
+    };
+}

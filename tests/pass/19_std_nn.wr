@@ -1,0 +1,47 @@
+module main;
+import nn;
+
+fn main() -> i64 {
+    // 2-layer MLP forward pass: input(3) -> hidden(2, ReLU) -> output(2, Softmax)
+    let x: *mut f64 = alloc_bytes(24 as usize) as *mut f64;
+    let w1: *mut f64 = alloc_bytes(48 as usize) as *mut f64;
+    let b1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let h: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let w2: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    let b2: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let out: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+
+    unsafe {
+        x[0] = 1.0; x[1] = 2.0; x[2] = -1.0;
+        // Row 0: [0.5, 1.0, -0.5], Row 1: [-1.0, 0.2, 0.5]
+        w1[0] = 0.5; w1[1] = 1.0; w1[2] = -0.5;
+        w1[3] = -1.0; w1[4] = 0.2; w1[5] = 0.5;
+        b1[0] = 0.0; b1[1] = 0.0;
+
+        // Output layer: out0 favors h0, out1 suppresses h0
+        w2[0] = 2.0; w2[1] = -1.0;
+        w2[2] = -1.0; w2[3] = 2.0;
+        b2[0] = 0.1; b2[1] = -0.1;
+    }
+
+    dense_forward(x as *f64, w1 as *f64, b1 as *f64, h, 3 as usize, 2 as usize);
+    relu_inplace(h, 2 as usize);
+    dense_forward(h as *f64, w2 as *f64, b2 as *f64, out, 2 as usize, 2 as usize);
+    softmax_inplace(out, 2 as usize);
+
+    let cls: i64 = argmax_f64(out as *f64, 2 as usize);
+    let mut psum: f64 = 0.0;
+    unsafe { psum = out[0] + out[1]; }
+
+    free_bytes(x as *mut u8);
+    free_bytes(w1 as *mut u8);
+    free_bytes(b1 as *mut u8);
+    free_bytes(h as *mut u8);
+    free_bytes(w2 as *mut u8);
+    free_bytes(b2 as *mut u8);
+    free_bytes(out as *mut u8);
+
+    println_i64(cls);
+    if psum > 0.9999 && psum < 1.0001 { println_i64(1); } else { println_i64(0); }
+    return 0;
+}

@@ -1,0 +1,56 @@
+module main;
+import nn;
+
+fn main() -> i64 {
+    // Fit y = w*x with Adam optimizer: (x=3.0 -> target=9.0), initial w=0.0
+    let x: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let target: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let w: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let b: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let pred: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dpred: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dw: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let db: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let m: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let v: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+
+    unsafe {
+        x[0] = 3.0;
+        target[0] = 9.0;
+        w[0] = 0.0;
+        b[0] = 0.0;
+        dw[0] = 0.0;
+        db[0] = 0.0;
+        m[0] = 0.0;
+        v[0] = 0.0;
+    }
+
+    let mut loss: f64 = 100.0;
+    for t in 1..121 {
+        dense_forward(x as *f64, w as *f64, b as *f64, pred, 1 as usize, 1 as usize);
+        loss = mse_loss_grad(pred as *f64, target as *f64, dpred, 1 as usize);
+        dense_backward_w(x as *f64, dpred as *f64, dw, db, 1 as usize, 1 as usize);
+        adam_step_scalar(w, dw, m, v, 0.1, t);
+        unsafe { db[0] = 0.0; }
+    }
+
+    let mut final_w: f64 = 0.0;
+    unsafe { final_w = w[0]; }
+
+    free_bytes(x as *mut u8);
+    free_bytes(target as *mut u8);
+    free_bytes(w as *mut u8);
+    free_bytes(b as *mut u8);
+    free_bytes(pred as *mut u8);
+    free_bytes(dpred as *mut u8);
+    free_bytes(dw as *mut u8);
+    free_bytes(db as *mut u8);
+    free_bytes(m as *mut u8);
+    free_bytes(v as *mut u8);
+
+    if loss < 0.05 && final_w > 2.8 && final_w < 3.2 {
+        println_i64(22);
+        return 0;
+    }
+    return 1;
+}

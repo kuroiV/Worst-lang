@@ -1,0 +1,118 @@
+module csv;
+
+own struct CsvBuf {
+    data: *mut u8,
+    len: usize,
+    cap: usize,
+    col: usize,
+}
+
+impl CsvBuf {
+    fn ensure(self: &mut CsvBuf, extra: usize) -> void {
+        let need: usize = self.len + extra;
+        if need <= self.cap { return; }
+        let mut ncap: usize = self.cap * (2 as usize);
+        if ncap < need { ncap = need + (64 as usize); }
+        let nd: *mut u8 = alloc_bytes(ncap);
+        unsafe {
+            for i in 0..(self.len as i64) {
+                nd[i] = self.data[i];
+            }
+        }
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data);
+        }
+        self.data = nd;
+        self.cap = ncap;
+    }
+
+    pub fn push_byte(self: &mut CsvBuf, b: u8) -> void {
+        self.ensure(1 as usize);
+        unsafe {
+            self.data[self.len as i64] = b;
+        }
+        self.len = self.len + (1 as usize);
+    }
+
+    pub fn field_sep(self: &mut CsvBuf) -> void {
+        if self.col > (0 as usize) {
+            self.push_byte(44 as u8); // ','
+        }
+        self.col = self.col + (1 as usize);
+    }
+
+    pub fn push_i64(self: &mut CsvBuf, val: i64) -> void {
+        self.field_sep();
+        let mut v: i64 = val;
+        if v < 0 {
+            self.push_byte(45 as u8); // '-'
+            v = -v;
+        }
+        if v == 0 {
+            self.push_byte(48 as u8);
+            return;
+        }
+        let tmp: *mut u8 = alloc_bytes(24 as usize);
+        let mut n: i64 = 0;
+        unsafe {
+            while v > 0 {
+                let d: i64 = v % 10;
+                tmp[n] = (48 + d) as u8;
+                n = n + 1;
+                v = v / 10;
+            }
+            for i in 0..n {
+                self.push_byte(tmp[n - 1 - i]);
+            }
+        }
+        free_bytes(tmp);
+    }
+
+    pub fn push_raw_field(self: &mut CsvBuf, ptr: *u8, n: usize) -> void {
+        self.field_sep();
+        self.ensure(n);
+        unsafe {
+            for i in 0..(n as i64) {
+                self.data[(self.len as i64) + i] = ptr[i];
+            }
+        }
+        self.len = self.len + n;
+    }
+
+    pub fn end_row(self: &mut CsvBuf) -> void {
+        self.push_byte(10 as u8); // '\n'
+        self.col = 0 as usize;
+    }
+
+    pub fn count_rows(self: &CsvBuf) -> usize {
+        let mut rows: usize = 0 as usize;
+        unsafe {
+            for i in 0..(self.len as i64) {
+                if self.data[i] == (10 as u8) {
+                    rows = rows + (1 as usize);
+                }
+            }
+        }
+        return rows;
+    }
+
+    pub fn destroy(self: &mut CsvBuf) -> void {
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data);
+            self.data = 0 as *mut u8;
+        }
+        self.len = 0 as usize;
+        self.cap = 0 as usize;
+        self.col = 0 as usize;
+    }
+}
+
+pub fn csv_buf_new() -> CsvBuf {
+    let cap: usize = 64 as usize;
+    return CsvBuf {
+        data: alloc_bytes(cap),
+        len: 0 as usize,
+        cap: cap,
+        col: 0 as usize,
+    };
+}

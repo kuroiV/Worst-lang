@@ -1,0 +1,62 @@
+module option;
+
+struct OptionI64 {
+    has_val: bool,
+    val: i64,
+}
+
+impl OptionI64 {
+    pub fn is_some(self: &OptionI64) -> bool {
+        return self.has_val;
+    }
+
+    pub fn is_none(self: &OptionI64) -> bool {
+        return !self.has_val;
+    }
+
+    pub fn unwrap_or(self: &OptionI64, fallback: i64) -> i64 {
+        if self.has_val {
+            return self.val;
+        }
+        return fallback;
+    }
+}
+
+pub fn some_i64(v: i64) -> OptionI64 {
+    return OptionI64 { has_val: true, val: v };
+}
+
+pub fn none_i64() -> OptionI64 {
+    return OptionI64 { has_val: false, val: 0 };
+}
+
+struct ResultI64 {
+    ok: bool,
+    val: i64,
+    err_code: i32,
+}
+
+impl ResultI64 {
+    pub fn is_ok(self: &ResultI64) -> bool {
+        return self.ok;
+    }
+
+    pub fn is_err(self: &ResultI64) -> bool {
+        return !self.ok;
+    }
+
+    pub fn unwrap_or(self: &ResultI64, fallback: i64) -> i64 {
+        if self.ok {
+            return self.val;
+        }
+        return fallback;
+    }
+}
+
+pub fn ok_i64(v: i64) -> ResultI64 {
+    return ResultI64 { ok: true, val: v, err_code: 0 };
+}
+
+pub fn err_i64(code: i32) -> ResultI64 {
+    return ResultI64 { ok: false, val: 0, err_code: code };
+}

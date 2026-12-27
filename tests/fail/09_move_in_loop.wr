@@ -1,0 +1,19 @@
+module main;
+
+own struct Handle {
+    fd: i64,
+}
+
+fn take(h: Handle) -> void {
+    let _x: i64 = h.fd;
+}
+
+fn main() -> i64 {
+    let h = Handle { fd: 3 };
+    let mut i: i64 = 0;
+    while i < 3 {
+        take(h); // ERROR: cannot move 'h' inside loop
+        i += 1;
+    }
+    return 0;
+}

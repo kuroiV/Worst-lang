@@ -1,0 +1,12 @@
+module main;
+
+fn bad_indirect() -> &i64 {
+    let x: i64 = 42;
+    let r: &i64 = &x;
+    return r; // ERROR: cannot return reference 'r' to local variable 'x'
+}
+
+fn main() -> i64 {
+    let p = bad_indirect();
+    return *p;
+}

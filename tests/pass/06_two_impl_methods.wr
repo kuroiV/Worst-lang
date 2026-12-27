@@ -1,0 +1,23 @@
+module main;
+
+struct A { v: i64 }
+struct B { v: i64 }
+
+impl A {
+    fn get(self: &A) -> i64 { return self.v + 1; }
+}
+
+impl B {
+    fn get(self: &B) -> i64 { return self.v + 2; }
+}
+
+fn main() -> i64 {
+    let a = A { v: 10 };
+    let b = B { v: 20 };
+    let s: i64 = a.get() + b.get();
+    if s == 33 {
+        println_i64(s);
+        return 0;
+    }
+    return 1;
+}

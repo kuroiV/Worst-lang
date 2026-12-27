@@ -1,0 +1,73 @@
+module sort;
+
+pub fn is_sorted_i64(ptr: *i64, len: usize) -> bool {
+    if len <= (1 as usize) { return true; }
+    unsafe {
+        for i in 1..(len as i64) {
+            if ptr[i] < ptr[i - 1] {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+fn insertion_sort_range(ptr: *mut i64, lo: i64, hi: i64) -> void {
+    unsafe {
+        for i in (lo + 1)..(hi + 1) {
+            let key: i64 = ptr[i];
+            let mut j: i64 = i - 1;
+            while j >= lo && ptr[j] > key {
+                ptr[j + 1] = ptr[j];
+                j = j - 1;
+            }
+            ptr[j + 1] = key;
+        }
+    }
+}
+
+fn qsort_range(ptr: *mut i64, lo: i64, hi: i64) -> void {
+    if lo >= hi { return; }
+    if (hi - lo) <= 16 {
+        insertion_sort_range(ptr, lo, hi);
+        return;
+    }
+    let mid: i64 = lo + (hi - lo) / 2;
+    let mut i: i64 = lo;
+    let mut j: i64 = hi;
+    unsafe {
+        let pivot: i64 = ptr[mid];
+        while i <= j {
+            while ptr[i] < pivot { i = i + 1; }
+            while ptr[j] > pivot { j = j - 1; }
+            if i <= j {
+                let tmp: i64 = ptr[i];
+                ptr[i] = ptr[j];
+                ptr[j] = tmp;
+                i = i + 1;
+                j = j - 1;
+            }
+        }
+    }
+    if lo < j { qsort_range(ptr, lo, j); }
+    if i < hi { qsort_range(ptr, i, hi); }
+}
+
+pub fn sort_i64(ptr: *mut i64, len: usize) -> void {
+    if len <= (1 as usize) { return; }
+    qsort_range(ptr, 0, (len as i64) - 1);
+}
+
+pub fn binary_search_i64(ptr: *i64, len: usize, target: i64) -> i64 {
+    let mut lo: i64 = 0;
+    let mut hi: i64 = (len as i64) - 1;
+    unsafe {
+        while lo <= hi {
+            let mid: i64 = lo + (hi - lo) / 2;
+            let v: i64 = ptr[mid];
+            if v == target { return mid; }
+            if v < target { lo = mid + 1; } else { hi = mid - 1; }
+        }
+    }
+    return -1;
+}

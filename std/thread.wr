@@ -1,0 +1,9 @@
+module thread;
+
+pub fn current_id() -> u64 {
+    return thread_id();
+}
+
+pub fn parallel_sum_i64(ptr: *i64, len: usize, nthreads: i64) -> i64 {
+    return par_sum_i64(ptr, len, nthreads);
+}

@@ -1,0 +1,27 @@
+module main;
+
+enum Res {
+    Ok(i64),
+    Err(i64),
+}
+
+fn check_val(x: i64) -> Res {
+    if x >= 0 {
+        return Res::Ok(x * 2);
+    }
+    return Res::Err(-1);
+}
+
+fn main() -> i64 {
+    let r = check_val(21);
+    let mut out: i64 = 0;
+    match r {
+        Res::Ok(v) => { out = v; },
+        Res::Err(e) => { out = e; },
+    }
+    if out == 42 {
+        println_i64(out);
+        return 0;
+    }
+    return 1;
+}

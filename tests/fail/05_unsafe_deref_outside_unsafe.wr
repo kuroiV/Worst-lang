@@ -1,0 +1,7 @@
+module main;
+
+fn main() -> i64 {
+    let p: *mut u8 = alloc_bytes(4);
+    *p = 1 as u8; // ERROR: dereference of raw pointer requires unsafe block
+    return 0;
+}

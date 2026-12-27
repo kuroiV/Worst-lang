@@ -1,0 +1,277 @@
+import platform
+#!/usr/bin/env python3
+import glob
+import os
+import random
+import subprocess
+import sys
+import tempfile
+
+WORST = "./worst"
+passed = 0
+failed = 0
+
+def ok(name):
+    global passed
+    passed += 1
+    print(f"  [PASS] {name}")
+
+def fail(name, detail=""):
+    global failed
+    failed += 1
+    print(f"  [FAIL] {name}: {detail}")
+
+print("=== 1. Positive Conformance Tests (x86_64 & C11 backends) ===")
+for path in sorted(glob.glob("tests/pass/*.wr")):
+    outputs = {}
+    for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+        res = subprocess.run([WORST, "run", path, f"--backend={backend}"],
+                             capture_output=True, text=True, timeout=15)
+        if res.returncode != 0:
+            fail(f"{os.path.basename(path)} [{backend}]", f"rc={res.returncode} stderr={res.stderr.strip()}")
+        else:
+            outputs[backend] = res.stdout.strip()
+            ok(f"{os.path.basename(path)} [{backend}]")
+    if len(outputs) == 2 and outputs["x86_64"] != outputs["c"]:
+        fail(f"{os.path.basename(path)} [differential]",
+             f"x86_64={outputs['x86_64']!r} vs c={outputs['c']!r}")
+
+print("\n=== 2. Negative Safety Tests (Ownership, Borrow Checker, Lifetimes, Unsafe) ===")
+for path in sorted(glob.glob("tests/fail/*.wr")):
+    res = subprocess.run([WORST, "check", path], capture_output=True, text=True, timeout=10)
+    if res.returncode == 0:
+        fail(os.path.basename(path), "expected compile-time rejection, but succeeded")
+    elif res.returncode < 0:
+        fail(os.path.basename(path), f"compiler crashed with signal {-res.returncode}")
+    else:
+        ok(f"{os.path.basename(path)} -> {res.stderr.strip().splitlines()[0]}")
+
+print("\n=== 3. Numeric Literal Range Validation ===")
+for label, source in [
+    ("integer_u64_overflow", "module main; fn main() -> i64 { return 18446744073709551616; }"),
+    ("integer_decimal_overflow", "module main; fn main() -> i64 { return 999999999999999999999999999999; }"),
+    ("integer_binary_overflow", "module main; fn main() -> i64 { return 0b11111111111111111111111111111111111111111111111111111111111111111; }"),
+    ("float_overflow", "module main; fn main() -> f64 { return 1e9999; }"),
+]:
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        numeric_path = tf.name
+    try:
+        res = subprocess.run([WORST, "check", numeric_path], capture_output=True, text=True, timeout=10)
+        if res.returncode != 0 and ("out of range" in res.stderr or "supported u64 range" in res.stderr):
+            ok(label)
+        else:
+            fail(label, f"rc={res.returncode} stderr={res.stderr.strip()}")
+    finally:
+        os.unlink(numeric_path)
+
+print("\n=== 4. Compile-Time Division-by-Zero Diagnostics ===")
+for label, source in [
+    ("integer_division_by_zero", "module main; fn main() -> i64 { return 9 / 0; }"),
+    ("integer_remainder_by_zero", "module main; fn main() -> i64 { return 9 % 0; }"),
+    ("float_division_by_zero", "module main; fn main() -> f64 { return 9.0 / 0.0; }"),
+]:
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        divzero_path = tf.name
+    try:
+        res = subprocess.run([WORST, "check", divzero_path], capture_output=True, text=True, timeout=10)
+        if res.returncode != 0 and "constant zero" in res.stderr:
+            ok(label)
+        else:
+            fail(label, f"rc={res.returncode} stderr={res.stderr.strip()}")
+    finally:
+        os.unlink(divzero_path)
+
+print("\n=== 5. Runtime Bounds-Check Panic Test ===")
+oob_src = """module main;
+fn main() -> i64 {
+    let arr: [3]i64 = [1, 2, 3];
+    let idx: i64 = 5;
+    let x: i64 = arr[idx];
+    return x;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(oob_src)
+    oob_path = tf.name
+try:
+    for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
+        res = subprocess.run([WORST, "run", oob_path, f"--backend={backend}"],
+                             capture_output=True, text=True, timeout=10)
+        if res.returncode != 0 and "index out of bounds" in res.stderr:
+            ok(f"oob_panic [{backend}]")
+        else:
+            fail(f"oob_panic [{backend}]", f"rc={res.returncode} stderr={res.stderr}")
+finally:
+    os.unlink(oob_path)
+
+print("\n=== 6. Adversarial & Fuzzing Tests (Crash Resistance) ===")
+deep_expr = "module main;\nfn main() -> i64 {\n    let x: i64 = " + ("(" * 400) + "1" + (")" * 400) + ";\n    return x;\n}\n"
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(deep_expr)
+    deep_path = tf.name
+try:
+    res = subprocess.run([WORST, "check", deep_path], capture_output=True, text=True, timeout=10)
+    if res.returncode < 0:
+        fail("deep_nesting_400", f"crashed with signal {-res.returncode}")
+    else:
+        ok("deep_nesting_400 (graceful rejection, no stack overflow)")
+finally:
+    os.unlink(deep_path)
+
+rng = random.Random(42)
+corpus = [
+    "module main; fn main() -> i64 { return 0; }",
+    "struct A { x: i64 } enum B { X(i64), Y }",
+    "fn f(a: &mut [4]i64) -> void { let p = &a[0]; }",
+]
+fuzz_crashes = 0
+for i in range(300):
+    base = list(rng.choice(corpus))
+    for _ in range(rng.randint(1, 8)):
+        pos = rng.randint(0, max(0, len(base) - 1))
+        op = rng.choice(["ins", "del", "rep"])
+        ch = rng.choice("abcdefghijklmnopqrstuvwxyz0123456789{}()[];:&*+-=<>\"'\\/\n\t ")
+        if op == "ins":
+            base.insert(pos, ch)
+        elif op == "del" and base:
+            base.pop(pos)
+        elif base:
+            base[pos] = ch
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write("".join(base))
+        fpath = tf.name
+    try:
+        res = subprocess.run([WORST, "check", fpath], capture_output=True, text=True, timeout=5)
+        if res.returncode < 0:
+            fuzz_crashes += 1
+            fail(f"fuzz_{i}", f"crashed with signal {-res.returncode}")
+    finally:
+        os.unlink(fpath)
+if fuzz_crashes == 0:
+    ok("fuzz_300_mutated_inputs (0 crashes)")
+
+print("\n=== 7. Toolchain CLI Tests ===")
+for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
+             ["lint", "tests/pass/02_structs_methods.wr"], ["doc", "tests/pass/02_structs_methods.wr"], ["ir", "tests/pass/01_hello_arith.wr"], ["profile", "tests/pass/01_hello_arith.wr"], ["pkg", "list"], ["pkg", "lock", os.path.join(tempfile.gettempdir(), "worst_test.lock")], ["build", "tests/pass/01_hello_arith.wr", "--backend=wasm", "-o", os.path.join(tempfile.gettempdir(), "worst_test.wat")], ["build", "tests/pass/01_hello_arith.wr", "--backend=arm64", "-o", os.path.join(tempfile.gettempdir(), "worst_test_arm64.s")]]:
+    res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
+    if res.returncode == 0:
+        ok(f"cli {' '.join(args[:2])}")
+    else:
+        fail(f"cli {' '.join(args[:2])}", res.stderr)
+
+
+print("\n=== 8. Security Regression Tests ===")
+marker = os.path.join(tempfile.gettempdir(), "worst_cmd_inj_marker")
+if os.path.exists(marker):
+    os.unlink(marker)
+mal_out = os.path.join(tempfile.gettempdir(), f"w'; touch {marker}; #")
+subprocess.run([WORST, "build", "tests/pass/01_hello_arith.wr", "-o", mal_out],
+               capture_output=True, text=True, timeout=10)
+if os.path.exists(mal_out):
+    os.unlink(mal_out)
+if os.path.exists(marker):
+    os.unlink(marker)
+    fail("cmd_injection_output_path", "shell command was executed via -o")
+else:
+    ok("cmd_injection_output_path (blocked)")
+
+res_trav = subprocess.run([WORST, "new", "../worst_escape_test"],
+                          capture_output=True, text=True, timeout=10)
+if res_trav.returncode != 0 and "invalid project name" in res_trav.stderr:
+    ok("path_traversal_new_rejected")
+else:
+    fail("path_traversal_new_rejected", f"rc={res_trav.returncode} stderr={res_trav.stderr}")
+
+res_clean = subprocess.run([WORST, "clean"], capture_output=True, text=True, timeout=10)
+if res_clean.returncode == 0:
+    ok("cli clean")
+else:
+    fail("cli clean", res_clean.stderr)
+
+
+print("\n=== 9. Self-Hosting Bootstrap Tests ===")
+import platform
+boot_backends = ["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]
+for bfile, expected in [("bootstrap/lexer.wr", "5"), ("bootstrap/parser.wr", "34"), ("bootstrap/codegen.wr", "34")]:
+    for backend in boot_backends:
+        res = subprocess.run([WORST, "run", bfile, f"--backend={backend}"],
+                             capture_output=True, text=True, timeout=15)
+        if res.returncode == 0 and res.stdout.strip() == expected:
+            ok(f"{bfile} [{backend}] -> {expected}")
+        else:
+            fail(f"{bfile} [{backend}]", f"rc={res.returncode} out={res.stdout!r} err={res.stderr}")
+
+
+print("\n=== 10. Minimal LSP Server Smoke Test ===")
+import json
+def lsp_frame(obj):
+    raw = json.dumps(obj).encode("utf-8")
+    return f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw
+
+def lsp_recv(stream):
+    hdrs = {}
+    while True:
+        ln = stream.readline()
+        if not ln: return None
+        txt = ln.decode("ascii", errors="replace").strip()
+        if not txt: break
+        if ":" in txt:
+            k, v = txt.split(":", 1)
+            hdrs[k.strip().lower()] = v.strip()
+    n = int(hdrs.get("content-length", "0"))
+    if n <= 0: return None
+    return json.loads(stream.read(n).decode("utf-8"))
+
+proc = subprocess.Popen([WORST, "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": "file:///test.wr", "text": "module main;\nfn main() -> i64 {\n  let x: i64 = 1;\n  let y: i64 = helper();\n  x = 2;\n  return y;\n}"}
+    }}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": "file:///lib.wr", "text": "fn helper() -> i64 { return 7; }\nfn other() -> i64 { return x; }"}
+    }}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 2, "method": "textDocument/completion", "params": {}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 4, "method": "textDocument/documentSymbol", "params": {"textDocument": {"uri": "file:///test.wr"}}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///test.wr"}, "position": {"line": 1, "character": 4}}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 6, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///test.wr"}, "position": {"line": 1, "character": 4}}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 7, "method": "textDocument/references", "params": {"textDocument": {"uri": "file:///test.wr"}, "position": {"line": 2, "character": 6}}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 8, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///test.wr"}, "position": {"line": 2, "character": 6}, "newName": "val"}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 9, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///test.wr"}, "position": {"line": 3, "character": 18}}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "id": 3, "method": "shutdown", "params": {}}))
+    proc.stdin.write(lsp_frame({"jsonrpc": "2.0", "method": "exit", "params": {}}))
+    proc.stdin.flush()
+    m_init = lsp_recv(proc.stdout)
+    m_diag = lsp_recv(proc.stdout)
+    m_diag2 = lsp_recv(proc.stdout)
+    m_comp = lsp_recv(proc.stdout)
+    m_syms = lsp_recv(proc.stdout)
+    m_hov  = lsp_recv(proc.stdout)
+    m_def  = lsp_recv(proc.stdout)
+    m_refs = lsp_recv(proc.stdout)
+    m_ren  = lsp_recv(proc.stdout)
+    m_cross_def = lsp_recv(proc.stdout)
+    m_shut = lsp_recv(proc.stdout)
+    proc.wait(timeout=10)
+    diags = (m_diag or {}).get("params", {}).get("diagnostics", [])
+    comp_labels = {it["label"] for it in (m_comp or {}).get("result", {}).get("items", [])}
+    sym_names = {it["name"] for it in (m_syms or {}).get("result", [])}
+    hov_ok = "fn main" in ((m_hov or {}).get("result") or {}).get("contents", {}).get("value", "")
+    def_ok = ((m_def or {}).get("result") or {}).get("range", {}).get("start", {}).get("line") == 1
+    refs = (m_refs or {}).get("result") or []
+    refs_n = len(refs)
+    ren_changes = ((m_ren or {}).get("result") or {}).get("changes", {})
+    ren_n = sum(len(edits) for edits in ren_changes.values())
+    cross_def_ok = ((m_cross_def or {}).get("result") or {}).get("uri") == "file:///lib.wr"
+    if m_init and m_init.get("id") == 1 and len(diags) >= 1 and m_diag2 and "tensor" in comp_labels and "main" in sym_names and hov_ok and def_ok and refs_n == 3 and ren_n == 3 and len(ren_changes) == 2 and cross_def_ok and m_shut and m_shut.get("id") == 3 and proc.returncode == 0:
+        ok("lsp multi-document diagnostics + cross-file definition/references/rename")
+    else:
+        fail("lsp stdio round-trip", f"diags={diags} rc={proc.returncode}")
+finally:
+    if proc.poll() is None:
+        proc.kill()
+
+print(f"\nSUMMARY: {passed} passed, {failed} failed")
+sys.exit(0 if failed == 0 else 1)

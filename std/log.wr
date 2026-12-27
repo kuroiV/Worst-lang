@@ -1,0 +1,23 @@
+module log;
+
+pub fn log_info(msg: str) -> void {
+    print_str("[INFO] ");
+    println_str(msg);
+}
+
+pub fn log_warn(msg: str) -> void {
+    print_str("[WARN] ");
+    println_str(msg);
+}
+
+pub fn log_error(msg: str) -> void {
+    print_str("[ERROR] ");
+    println_str(msg);
+}
+
+pub fn log_metric_i64(name: str, val: i64) -> void {
+    print_str("[METRIC] ");
+    print_str(name);
+    print_str("=");
+    println_i64(val);
+}

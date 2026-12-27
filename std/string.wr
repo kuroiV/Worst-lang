@@ -1,0 +1,63 @@
+module string;
+
+own struct StrBuf {
+    data: *mut u8,
+    len: usize,
+    cap: usize,
+}
+
+impl StrBuf {
+    pub fn push_byte(self: &mut StrBuf, b: u8) -> void {
+        if self.len >= self.cap {
+            let mut new_cap: usize = self.cap * (2 as usize);
+            if self.cap == (0 as usize) { new_cap = 16 as usize; }
+            let new_buf: *mut u8 = alloc_bytes(new_cap);
+            unsafe {
+                for i in 0..(self.len as i64) {
+                    new_buf[i] = self.data[i];
+                }
+            }
+            if (self.data as usize) != (0 as usize) {
+                free_bytes(self.data);
+            }
+            self.data = new_buf;
+            self.cap = new_cap;
+        }
+        unsafe {
+            self.data[self.len as i64] = b;
+        }
+        self.len = self.len + (1 as usize);
+    }
+
+    pub fn byte_at(self: &StrBuf, idx: usize) -> u8 {
+        if idx >= self.len {
+            panic("StrBuf::byte_at index out of bounds");
+        }
+        unsafe {
+            return self.data[idx as i64];
+        }
+    }
+
+    pub fn clear(self: &mut StrBuf) -> void {
+        self.len = 0 as usize;
+    }
+
+    pub fn destroy(self: &mut StrBuf) -> void {
+        if (self.data as usize) != (0 as usize) {
+            free_bytes(self.data);
+        }
+        self.data = 0 as *mut u8;
+        self.len = 0 as usize;
+        self.cap = 0 as usize;
+    }
+}
+
+pub fn strbuf_new(initial_cap: usize) -> StrBuf {
+    let mut cap: usize = initial_cap;
+    if cap == (0 as usize) { cap = 16 as usize; }
+    return StrBuf {
+        data: alloc_bytes(cap),
+        len: 0 as usize,
+        cap: cap,
+    };
+}

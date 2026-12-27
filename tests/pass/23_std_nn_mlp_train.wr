@@ -1,0 +1,86 @@
+module main;
+import nn;
+
+fn main() -> i64 {
+    // 2-layer MLP backprop training: x(2) -> h(2, ReLU) -> y(1)
+    let x: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let target: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let w1: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    let b1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let z1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let h1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let w2: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let b2: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let y: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+
+    let dy: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dw2: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let db2: *mut f64 = alloc_bytes(8 as usize) as *mut f64;
+    let dh1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let dz1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+    let dw1: *mut f64 = alloc_bytes(32 as usize) as *mut f64;
+    let db1: *mut f64 = alloc_bytes(16 as usize) as *mut f64;
+
+    unsafe {
+        x[0] = 1.0; x[1] = 2.0;
+        target[0] = 5.0;
+
+        w1[0] = 0.2; w1[1] = 0.3;
+        w1[2] = -0.1; w1[3] = 0.4;
+        b1[0] = 0.0; b1[1] = 0.0;
+
+        w2[0] = 0.5; w2[1] = 0.5;
+        b2[0] = 0.0;
+
+        dw1[0] = 0.0; dw1[1] = 0.0; dw1[2] = 0.0; dw1[3] = 0.0;
+        db1[0] = 0.0; db1[1] = 0.0;
+        dw2[0] = 0.0; dw2[1] = 0.0;
+        db2[0] = 0.0;
+    }
+
+    let mut initial_loss: f64 = 0.0;
+    let mut final_loss: f64 = 0.0;
+
+    for epoch in 0..80 {
+        dense_forward(x as *f64, w1 as *f64, b1 as *f64, z1, 2 as usize, 2 as usize);
+        unsafe { h1[0] = z1[0]; h1[1] = z1[1]; }
+        relu_inplace(h1, 2 as usize);
+        dense_forward(h1 as *f64, w2 as *f64, b2 as *f64, y, 2 as usize, 1 as usize);
+        let l: f64 = mse_loss_grad(y as *f64, target as *f64, dy, 1 as usize);
+        if epoch == 0 { initial_loss = l; }
+        final_loss = l;
+
+        dense_backward_w(h1 as *f64, dy as *f64, dw2, db2, 2 as usize, 1 as usize);
+        dense_backward_x(w2 as *f64, dy as *f64, dh1, 2 as usize, 1 as usize);
+        relu_backward(z1 as *f64, dh1 as *f64, dz1, 2 as usize);
+        dense_backward_w(x as *f64, dz1 as *f64, dw1, db1, 2 as usize, 2 as usize);
+
+        sgd_step(w2, dw2, 2 as usize, 0.02);
+        sgd_step(b2, db2, 1 as usize, 0.02);
+        sgd_step(w1, dw1, 4 as usize, 0.02);
+        sgd_step(b1, db1, 2 as usize, 0.02);
+    }
+
+    free_bytes(x as *mut u8);
+    free_bytes(target as *mut u8);
+    free_bytes(w1 as *mut u8);
+    free_bytes(b1 as *mut u8);
+    free_bytes(z1 as *mut u8);
+    free_bytes(h1 as *mut u8);
+    free_bytes(w2 as *mut u8);
+    free_bytes(b2 as *mut u8);
+    free_bytes(y as *mut u8);
+    free_bytes(dy as *mut u8);
+    free_bytes(dw2 as *mut u8);
+    free_bytes(db2 as *mut u8);
+    free_bytes(dh1 as *mut u8);
+    free_bytes(dz1 as *mut u8);
+    free_bytes(dw1 as *mut u8);
+    free_bytes(db1 as *mut u8);
+
+    if initial_loss > 15.0 && final_loss < 0.01 {
+        println_i64(23);
+        return 0;
+    }
+    return 1;
+}

@@ -1,0 +1,804 @@
+#include "worst.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef enum {
+    IR_CONST,
+    IR_COPY,
+    IR_BINOP,
+    IR_UNOP,
+    IR_CALL,
+    IR_LOAD_VAR,
+    IR_STORE_VAR,
+    IR_BR,
+    IR_CBR,
+    IR_RET,
+    IR_PHI,
+    IR_NOP
+} IrOp;
+
+typedef struct {
+    IrOp op;
+    int dst;       /* -1 if none */
+    int a;         /* operand 1 vreg or target bb */
+    int b;         /* operand 2 vreg or else bb */
+    long long imm; /* constant value */
+    TokenKind tok; /* operator for BINOP/UNOP */
+    const char *sym;
+    int arg_count;
+    int args[8];
+    int ssa_ver;
+} IrInst;
+
+typedef struct {
+    int id;
+    IrInst *insts;
+    size_t count;
+    size_t cap;
+    int preds[16];
+    int pred_count;
+    int idom;
+    unsigned char df[64];
+} IrBlock;
+
+typedef struct {
+    const char *name;
+    IrBlock *blocks;
+    size_t block_count;
+    size_t block_cap;
+    int cur_bb;
+    int next_vreg;
+    int folded;
+    int dce_removed;
+    int phis_inserted;
+    int regs_used;
+    int spills;
+    int licm_hoisted;
+    int cse_elim;
+    int inline_sites;
+    int is_inline_leaf;
+    int *vreg_color;
+} IrFunc;
+
+static int new_bb(IrFunc *fn) {
+    if (fn->block_count == fn->block_cap) {
+        fn->block_cap = fn->block_cap ? fn->block_cap * 2 : 8;
+        fn->blocks = xrealloc(fn->blocks, fn->block_cap * sizeof(IrBlock));
+    }
+    int id = (int)fn->block_count;
+    IrBlock *bb = &fn->blocks[fn->block_count++];
+    bb->id = id;
+    bb->insts = NULL;
+    bb->count = 0;
+    bb->cap = 0;
+    bb->pred_count = 0;
+    bb->idom = -1;
+    memset(bb->df, 0, sizeof(bb->df));
+    return id;
+}
+
+static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm, TokenKind tok, const char *sym) {
+    IrBlock *bb = &fn->blocks[fn->cur_bb];
+    if (bb->count == bb->cap) {
+        bb->cap = bb->cap ? bb->cap * 2 : 16;
+        bb->insts = xrealloc(bb->insts, bb->cap * sizeof(IrInst));
+    }
+    IrInst *in = &bb->insts[bb->count++];
+    in->op = op;
+    in->dst = dst;
+    in->a = a;
+    in->b = b;
+    in->imm = imm;
+    in->tok = tok;
+    in->sym = sym;
+    in->arg_count = 0;
+    return in;
+}
+
+static int lower_expr(IrFunc *fn, const Expr *e) {
+    if (!e) return -1;
+    switch (e->kind) {
+        case EXPR_INT: {
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_CONST, d, -1, -1, e->u.int_val, TOK_EOF, NULL);
+            return d;
+        }
+        case EXPR_BOOL: {
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_CONST, d, -1, -1, e->u.bool_val ? 1 : 0, TOK_EOF, NULL);
+            return d;
+        }
+        case EXPR_IDENT: {
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_LOAD_VAR, d, -1, -1, 0, TOK_EOF, e->u.ident.name);
+            return d;
+        }
+        case EXPR_UNARY: {
+            int a = lower_expr(fn, e->u.unary.rhs);
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_UNOP, d, a, -1, 0, e->u.unary.op, NULL);
+            return d;
+        }
+        case EXPR_BINARY: {
+            int a = lower_expr(fn, e->u.binary.lhs);
+            int b = lower_expr(fn, e->u.binary.rhs);
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_BINOP, d, a, b, 0, e->u.binary.op, NULL);
+            return d;
+        }
+        case EXPR_ASSIGN: {
+            int val = lower_expr(fn, e->u.assign.rhs);
+            const char *name = (e->u.assign.lhs && e->u.assign.lhs->kind == EXPR_IDENT)
+                                   ? e->u.assign.lhs->u.ident.name
+                                   : "<mem>";
+            emit_ir(fn, IR_STORE_VAR, -1, val, -1, 0, TOK_EOF, name);
+            return val;
+        }
+        case EXPR_CALL: {
+            int arg_regs[8];
+            int ac = 0;
+            for (size_t i = 0; i < e->u.call.arg_count; i++) {
+                int ar = lower_expr(fn, e->u.call.args[i]);
+                if (ac < 8) arg_regs[ac++] = ar;
+            }
+            int d = fn->next_vreg++;
+            const char *cname = e->u.call.resolved_name
+                                    ? e->u.call.resolved_name
+                                    : (e->u.call.callee && e->u.call.callee->kind == EXPR_IDENT
+                                           ? e->u.call.callee->u.ident.name
+                                           : "<fn>");
+            IrInst *in = emit_ir(fn, IR_CALL, d, -1, -1, 0, TOK_EOF, cname);
+            in->arg_count = (int)e->u.call.arg_count;
+            for (int i = 0; i < ac; i++) in->args[i] = arg_regs[i];
+            return d;
+        }
+        case EXPR_CAST: {
+            return lower_expr(fn, e->u.cast.expr);
+        }
+        default: {
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_CONST, d, -1, -1, 0, TOK_EOF, "<expr>");
+            return d;
+        }
+    }
+}
+
+static void lower_stmt(IrFunc *fn, const Stmt *st) {
+    if (!st) return;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) {
+                lower_stmt(fn, st->u.block.stmts[i]);
+            }
+            break;
+        case STMT_LET: {
+            int v = st->u.let.init ? lower_expr(fn, st->u.let.init) : -1;
+            if (v >= 0) {
+                emit_ir(fn, IR_STORE_VAR, -1, v, -1, 0, TOK_EOF, st->u.let.name);
+            }
+            break;
+        }
+        case STMT_EXPR:
+            (void)lower_expr(fn, st->u.expr.expr);
+            break;
+        case STMT_RETURN: {
+            int v = st->u.ret.expr ? lower_expr(fn, st->u.ret.expr) : -1;
+            emit_ir(fn, IR_RET, -1, v, -1, 0, TOK_EOF, NULL);
+            break;
+        }
+        case STMT_IF: {
+            int cond = lower_expr(fn, st->u.ifs.cond);
+            int then_bb = new_bb(fn);
+            int else_bb = st->u.ifs.else_br ? new_bb(fn) : -1;
+            int merge_bb = new_bb(fn);
+            emit_ir(fn, IR_CBR, -1, cond, then_bb, else_bb >= 0 ? else_bb : merge_bb, TOK_EOF, NULL);
+
+            fn->cur_bb = then_bb;
+            lower_stmt(fn, st->u.ifs.then_br);
+            emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+
+            if (else_bb >= 0) {
+                fn->cur_bb = else_bb;
+                lower_stmt(fn, st->u.ifs.else_br);
+                emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+            }
+            fn->cur_bb = merge_bb;
+            break;
+        }
+        case STMT_WHILE: {
+            int hdr_bb = new_bb(fn);
+            int body_bb = new_bb(fn);
+            int exit_bb = new_bb(fn);
+            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+
+            fn->cur_bb = hdr_bb;
+            int cond = lower_expr(fn, st->u.whiles.cond);
+            emit_ir(fn, IR_CBR, -1, cond, body_bb, exit_bb, TOK_EOF, NULL);
+
+            fn->cur_bb = body_bb;
+            lower_stmt(fn, st->u.whiles.body);
+            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+
+            fn->cur_bb = exit_bb;
+            break;
+        }
+        case STMT_FOR: {
+            int hdr_bb = new_bb(fn);
+            int body_bb = new_bb(fn);
+            int exit_bb = new_bb(fn);
+            (void)lower_expr(fn, st->u.fors.lo);
+            (void)lower_expr(fn, st->u.fors.hi);
+            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+
+            fn->cur_bb = hdr_bb;
+            int iv = fn->next_vreg++;
+            emit_ir(fn, IR_LOAD_VAR, iv, -1, -1, 0, TOK_EOF, st->u.fors.var);
+            emit_ir(fn, IR_CBR, -1, iv, body_bb, exit_bb, TOK_EOF, NULL);
+
+            fn->cur_bb = body_bb;
+            lower_stmt(fn, st->u.fors.body);
+            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+
+            fn->cur_bb = exit_bb;
+            break;
+        }
+        case STMT_UNSAFE:
+            lower_stmt(fn, st->u.unsafe_blk.body);
+            break;
+        default:
+            break;
+    }
+}
+
+static const char *binop_name(TokenKind op) {
+    switch (op) {
+        case TOK_PLUS: return "add";
+        case TOK_MINUS: return "sub";
+        case TOK_STAR: return "mul";
+        case TOK_SLASH: return "sdiv";
+        case TOK_PERCENT: return "srem";
+        case TOK_AMP: return "and";
+        case TOK_PIPE: return "or";
+        case TOK_CARET: return "xor";
+        case TOK_SHL: return "shl";
+        case TOK_SHR: return "shr";
+        case TOK_EQEQ: return "cmp.eq";
+        case TOK_NEQ: return "cmp.ne";
+        case TOK_LT: return "cmp.lt";
+        case TOK_LE: return "cmp.le";
+        case TOK_GT: return "cmp.gt";
+        case TOK_GE: return "cmp.ge";
+        default: return "op";
+    }
+}
+
+/* Pass 1: Constant Folding & Algebraic Simplification */
+static void ir_pass_const_fold(IrFunc *fn) {
+    int n = fn->next_vreg;
+    if (n <= 0) return;
+    unsigned char *is_const = xcalloc((size_t)n, 1);
+    long long *cval = xcalloc((size_t)n, sizeof(long long));
+
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_CONST && in->dst >= 0 && !in->sym) {
+                is_const[in->dst] = 1;
+                cval[in->dst] = in->imm;
+            } else if (in->op == IR_BINOP && in->dst >= 0 && in->a >= 0 && in->b >= 0) {
+                int ca = is_const[in->a];
+                int cb = is_const[in->b];
+                if (ca && cb) {
+                    long long x = cval[in->a], y = cval[in->b], r = 0;
+                    int ok = 1;
+                    switch (in->tok) {
+                        case TOK_PLUS: r = x + y; break;
+                        case TOK_MINUS: r = x - y; break;
+                        case TOK_STAR: r = x * y; break;
+                        case TOK_SLASH: if (y != 0) r = x / y; else ok = 0; break;
+                        case TOK_PERCENT: if (y != 0) r = x % y; else ok = 0; break;
+                        case TOK_AMP: r = x & y; break;
+                        case TOK_PIPE: r = x | y; break;
+                        case TOK_CARET: r = x ^ y; break;
+                        case TOK_SHL: r = (long long)((unsigned long long)x << (y & 63)); break;
+                        case TOK_SHR: r = x >> (y & 63); break;
+                        case TOK_EQEQ: r = (x == y); break;
+                        case TOK_NEQ: r = (x != y); break;
+                        case TOK_LT: r = (x < y); break;
+                        case TOK_LE: r = (x <= y); break;
+                        case TOK_GT: r = (x > y); break;
+                        case TOK_GE: r = (x >= y); break;
+                        default: ok = 0; break;
+                    }
+                    if (ok) {
+                        in->op = IR_CONST;
+                        in->a = -1;
+                        in->b = -1;
+                        in->imm = r;
+                        in->sym = NULL;
+                        is_const[in->dst] = 1;
+                        cval[in->dst] = r;
+                        fn->folded++;
+                    }
+                } else if (in->tok == TOK_PLUS && cb && cval[in->b] == 0) {
+                    in->op = IR_COPY; in->b = -1; fn->folded++;
+                } else if (in->tok == TOK_PLUS && ca && cval[in->a] == 0) {
+                    in->op = IR_COPY; in->a = in->b; in->b = -1; fn->folded++;
+                } else if (in->tok == TOK_STAR && cb && cval[in->b] == 1) {
+                    in->op = IR_COPY; in->b = -1; fn->folded++;
+                } else if (in->tok == TOK_STAR && ((cb && cval[in->b] == 0) || (ca && cval[in->a] == 0))) {
+                    in->op = IR_CONST; in->a = -1; in->b = -1; in->imm = 0;
+                    is_const[in->dst] = 1; cval[in->dst] = 0; fn->folded++;
+                }
+            }
+        }
+    }
+    free(is_const);
+    free(cval);
+}
+
+/* Pass 2: Dead Virtual Register Elimination (DCE) */
+static void ir_pass_dce(IrFunc *fn) {
+    int n = fn->next_vreg;
+    if (n <= 0) return;
+    unsigned char *used = xcalloc((size_t)n, 1);
+
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_BINOP || in->op == IR_UNOP || in->op == IR_COPY ||
+                in->op == IR_STORE_VAR || in->op == IR_CBR || in->op == IR_RET) {
+                if (in->a >= 0 && in->a < n) used[in->a] = 1;
+                if (in->op == IR_BINOP && in->b >= 0 && in->b < n) used[in->b] = 1;
+            } else if (in->op == IR_CALL) {
+                int ac = in->arg_count < 8 ? in->arg_count : 8;
+                for (int k = 0; k < ac; k++) {
+                    if (in->args[k] >= 0 && in->args[k] < n) used[in->args[k]] = 1;
+                }
+            }
+        }
+    }
+
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if ((in->op == IR_CONST || in->op == IR_COPY || in->op == IR_BINOP ||
+                 in->op == IR_UNOP || in->op == IR_LOAD_VAR) &&
+                in->dst >= 0 && in->dst < n && !used[in->dst]) {
+                in->op = IR_NOP;
+                fn->dce_removed++;
+            }
+        }
+    }
+    free(used);
+}
+
+/* Build CFG predecessors, Cooper-Harvey-Kennedy immediate dominators, and dominance-frontier phi nodes */
+static void add_pred(IrBlock *bb, int from) {
+    for (int i = 0; i < bb->pred_count; i++) {
+        if (bb->preds[i] == from) return;
+    }
+    if (bb->pred_count < 16) bb->preds[bb->pred_count++] = from;
+}
+
+static int dom_intersect(const IrFunc *fn, int b1, int b2) {
+    int f1 = b1, f2 = b2;
+    int guard = 0;
+    while (f1 != f2 && guard++ < 1024) {
+        while (f1 > f2) {
+            if (f1 < 0 || fn->blocks[f1].idom < 0) return 0;
+            f1 = fn->blocks[f1].idom;
+        }
+        while (f2 > f1) {
+            if (f2 < 0 || fn->blocks[f2].idom < 0) return 0;
+            f2 = fn->blocks[f2].idom;
+        }
+    }
+    return f1 >= 0 ? f1 : 0;
+}
+
+static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
+    IrBlock *bb = &fn->blocks[bb_id];
+    /* Avoid duplicate phi for the same symbol in this block */
+    for (size_t i = 0; i < bb->count; i++) {
+        if (bb->insts[i].op == IR_PHI && bb->insts[i].sym && strcmp(bb->insts[i].sym, sym) == 0)
+            return;
+    }
+    if (bb->count == bb->cap) {
+        bb->cap = bb->cap ? bb->cap * 2 : 16;
+        bb->insts = xrealloc(bb->insts, bb->cap * sizeof(IrInst));
+    }
+    memmove(&bb->insts[1], &bb->insts[0], bb->count * sizeof(IrInst));
+    bb->count++;
+    IrInst *in = &bb->insts[0];
+    memset(in, 0, sizeof(*in));
+    in->op = IR_PHI;
+    in->dst = fn->next_vreg++;
+    in->a = -1;
+    in->b = -1;
+    in->sym = sym;
+    in->arg_count = bb->pred_count;
+    fn->phis_inserted++;
+}
+
+static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
+    int nb = (int)fn->block_count;
+    if (nb <= 0) return;
+
+    /* 1. Collect predecessor edges */
+    for (int bi = 0; bi < nb; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_BR && in->a >= 0 && in->a < nb) {
+                add_pred(&fn->blocks[in->a], bi);
+            } else if (in->op == IR_CBR) {
+                if (in->b >= 0 && in->b < nb) add_pred(&fn->blocks[in->b], bi);
+                if (in->imm >= 0 && in->imm < nb) add_pred(&fn->blocks[in->imm], bi);
+            }
+        }
+    }
+
+    /* 2. Compute immediate dominators (iterative dataflow) */
+    fn->blocks[0].idom = 0;
+    int changed = 1;
+    int iters = 0;
+    while (changed && iters++ < 64) {
+        changed = 0;
+        for (int b = 1; b < nb; b++) {
+            IrBlock *bb = &fn->blocks[b];
+            int new_idom = -1;
+            for (int p = 0; p < bb->pred_count; p++) {
+                int pred = bb->preds[p];
+                if (fn->blocks[pred].idom != -1) {
+                    new_idom = pred;
+                    break;
+                }
+            }
+            if (new_idom == -1) continue;
+            for (int p = 0; p < bb->pred_count; p++) {
+                int pred = bb->preds[p];
+                if (pred == new_idom) continue;
+                if (fn->blocks[pred].idom != -1) {
+                    new_idom = dom_intersect(fn, pred, new_idom);
+                }
+            }
+            if (bb->idom != new_idom) {
+                bb->idom = new_idom;
+                changed = 1;
+            }
+        }
+    }
+
+    /* 3. Compute dominance frontiers (up to 64 blocks) */
+    int cap_nb = nb < 64 ? nb : 64;
+    for (int b = 0; b < cap_nb; b++) {
+        IrBlock *bb = &fn->blocks[b];
+        if (bb->pred_count >= 2) {
+            for (int p = 0; p < bb->pred_count; p++) {
+                int runner = bb->preds[p];
+                int guard = 0;
+                while (runner >= 0 && runner != bb->idom && guard++ < 64) {
+                    if (runner < cap_nb) fn->blocks[runner].df[b] = 1;
+                    if (fn->blocks[runner].idom == runner) break;
+                    runner = fn->blocks[runner].idom;
+                }
+            }
+        }
+    }
+
+    /* 4. Insert IR_PHI nodes at dominance frontiers of stored variables */
+    for (int b = 0; b < cap_nb; b++) {
+        IrBlock *bb = &fn->blocks[b];
+        size_t orig_count = bb->count;
+        for (size_t ii = 0; ii < orig_count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_STORE_VAR && in->sym && strcmp(in->sym, "<mem>") != 0) {
+                for (int dfb = 0; dfb < cap_nb; dfb++) {
+                    if (bb->df[dfb] && fn->blocks[dfb].pred_count >= 2) {
+                        ir_prepend_phi(fn, dfb, in->sym);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Pass 3: SSA Variable Value Renaming */
+static void ir_pass_ssa_rename(IrFunc *fn) {
+    const char *names[64];
+    int ver[64];
+    int nsym = 0;
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if ((in->op == IR_PHI || in->op == IR_STORE_VAR || in->op == IR_LOAD_VAR) &&
+                in->sym && strcmp(in->sym, "<mem>") != 0) {
+                int idx = -1;
+                for (int k = 0; k < nsym; k++) {
+                    if (strcmp(names[k], in->sym) == 0) { idx = k; break; }
+                }
+                if (idx < 0 && nsym < 64) {
+                    idx = nsym++;
+                    names[idx] = in->sym;
+                    ver[idx] = 0;
+                }
+                if (idx >= 0) {
+                    if (in->op == IR_PHI || in->op == IR_STORE_VAR) {
+                        in->ssa_ver = ++ver[idx];
+                    } else {
+                        in->ssa_ver = ver[idx];
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
+static const char *g_phys_regs[5] = {"rbx", "r12", "r13", "r14", "r15"};
+
+static void ir_pass_graph_color_regalloc(IrFunc *fn) {
+    int nv = fn->next_vreg;
+    if (nv <= 0) return;
+    int *start = xmalloc((size_t)nv * sizeof(int));
+    int *end = xmalloc((size_t)nv * sizeof(int));
+    fn->vreg_color = xmalloc((size_t)nv * sizeof(int));
+    for (int i = 0; i < nv; i++) { start[i] = -1; end[i] = -1; fn->vreg_color[i] = -1; }
+
+    int pos = 0;
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_NOP) continue;
+            if (in->dst >= 0 && in->dst < nv) {
+                if (start[in->dst] < 0) start[in->dst] = pos;
+                if (pos > end[in->dst]) end[in->dst] = pos;
+            }
+            if (in->op == IR_BINOP || in->op == IR_UNOP || in->op == IR_COPY ||
+                in->op == IR_STORE_VAR || in->op == IR_CBR || in->op == IR_RET) {
+                if (in->a >= 0 && in->a < nv) {
+                    if (start[in->a] < 0) start[in->a] = pos;
+                    if (pos > end[in->a]) end[in->a] = pos;
+                }
+                if (in->op == IR_BINOP && in->b >= 0 && in->b < nv) {
+                    if (start[in->b] < 0) start[in->b] = pos;
+                    if (pos > end[in->b]) end[in->b] = pos;
+                }
+            } else if (in->op == IR_CALL) {
+                int ac = in->arg_count < 8 ? in->arg_count : 8;
+                for (int k = 0; k < ac; k++) {
+                    int r = in->args[k];
+                    if (r >= 0 && r < nv) {
+                        if (start[r] < 0) start[r] = pos;
+                        if (pos > end[r]) end[r] = pos;
+                    }
+                }
+            }
+            pos++;
+        }
+    }
+
+    int max_color = -1;
+    int spills = 0;
+    for (int i = 0; i < nv; i++) {
+        if (start[i] < 0) continue;
+        unsigned char used_c[5] = {0, 0, 0, 0, 0};
+        for (int j = 0; j < i; j++) {
+            if (start[j] < 0 || fn->vreg_color[j] < 0) continue;
+            /* Live interval overlap = interference edge */
+            if (!(end[j] < start[i] || end[i] < start[j])) {
+                int c = fn->vreg_color[j];
+                if (c >= 0 && c < 5) used_c[c] = 1;
+            }
+        }
+        int chosen = -1;
+        for (int c = 0; c < 5; c++) {
+            if (!used_c[c]) { chosen = c; break; }
+        }
+        if (chosen >= 0) {
+            fn->vreg_color[i] = chosen;
+            if (chosen > max_color) max_color = chosen;
+        } else {
+            fn->vreg_color[i] = -2; /* spill */
+            spills++;
+        }
+    }
+    fn->regs_used = max_color + 1;
+    fn->spills = spills;
+    free(start);
+    free(end);
+}
+
+/* Pass 2c: Local Common Subexpression Elimination (CSE) */
+static void ir_pass_cse(IrFunc *fn) {
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t i = 0; i < bb->count; i++) {
+            IrInst *cur = &bb->insts[i];
+            if (cur->op != IR_BINOP || cur->dst < 0) continue;
+            for (size_t j = 0; j < i; j++) {
+                const IrInst *prev = &bb->insts[j];
+                if (prev->op == IR_BINOP && prev->dst >= 0 &&
+                    prev->tok == cur->tok && prev->a == cur->a && prev->b == cur->b) {
+                    cur->op = IR_COPY;
+                    cur->a = prev->dst;
+                    cur->b = -1;
+                    fn->cse_elim++;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/* Pass 2b: Loop-Invariant Code Motion (hoist invariant IR_CONST into pre-header) */
+static void ir_pass_licm(IrFunc *fn) {
+    int nb = (int)fn->block_count;
+    for (int bi = 1; bi < nb; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        if (bb->count == 0) continue;
+        IrInst *last = &bb->insts[bb->count - 1];
+        /* Detect simple back-edge: br bb_hdr where bb_hdr < bi */
+        if (last->op == IR_BR && last->a >= 1 && last->a < bi) {
+            int pre_id = last->a - 1;
+            IrBlock *pre = &fn->blocks[pre_id];
+            if (pre->count == 0) continue;
+            size_t ins_pos = pre->count - 1; /* right before terminator */
+            for (size_t ii = 0; ii < bb->count; ii++) {
+                IrInst *in = &bb->insts[ii];
+                if (in->op == IR_CONST && in->dst >= 0 && !in->sym) {
+                    if (pre->count == pre->cap) {
+                        pre->cap = pre->cap ? pre->cap * 2 : 16;
+                        pre->insts = xrealloc(pre->insts, pre->cap * sizeof(IrInst));
+                    }
+                    memmove(&pre->insts[ins_pos + 1], &pre->insts[ins_pos], (pre->count - ins_pos) * sizeof(IrInst));
+                    pre->insts[ins_pos] = *in;
+                    pre->count++;
+                    ins_pos++;
+                    in->op = IR_NOP;
+                    fn->licm_hoisted++;
+                }
+            }
+        }
+    }
+}
+
+/* Pass 2d: Small-Leaf Function Inlining Candidate Analysis */
+static void ir_pass_inline_analysis(IrFunc *fn) {
+    int has_call = 0;
+    size_t live = 0;
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_NOP) continue;
+            live++;
+            if (in->op == IR_CALL) has_call = 1;
+        }
+    }
+    fn->is_inline_leaf = (fn->block_count == 1 && !has_call && live <= 12) ? 1 : 0;
+}
+
+static void ir_mark_inline_sites(IrFunc *fn, const char **leaf_names, int leaf_count) {
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            IrInst *in = &bb->insts[ii];
+            if (in->op == IR_CALL && in->sym) {
+                for (int k = 0; k < leaf_count; k++) {
+                    if (strcmp(in->sym, leaf_names[k]) == 0) {
+                        fn->inline_sites++;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void ir_print_func(const IrFunc *fn) {
+    size_t live = 0;
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        for (size_t ii = 0; ii < fn->blocks[bi].count; ii++) {
+            if (fn->blocks[bi].insts[ii].op != IR_NOP) live++;
+        }
+    }
+    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d\n",
+           fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills);
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        printf("  bb%d:  ; idom=bb%d preds=[", bb->id, bb->idom >= 0 ? bb->idom : 0);
+        for (int p = 0; p < bb->pred_count; p++) {
+            if (p > 0) printf(",");
+            printf("bb%d", bb->preds[p]);
+        }
+        printf("]\n");
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            switch (in->op) {
+                case IR_CONST:
+                    printf("    %%v%d = const %lld\n", in->dst, in->imm);
+                    break;
+                case IR_COPY:
+                    printf("    %%v%d = copy %%v%d\n", in->dst, in->a);
+                    break;
+                case IR_LOAD_VAR:
+                    printf("    %%v%d = load @%s.%d  ; %s\n", in->dst, in->sym ? in->sym : "?", in->ssa_ver, (fn->vreg_color && in->dst >= 0 && fn->vreg_color[in->dst] >= 0) ? g_phys_regs[fn->vreg_color[in->dst]] : "spill");
+                    break;
+                case IR_STORE_VAR:
+                    printf("    store @%s.%d, %%v%d\n", in->sym ? in->sym : "?", in->ssa_ver, in->a);
+                    break;
+                case IR_UNOP:
+                    printf("    %%v%d = unop %d, %%v%d\n", in->dst, (int)in->tok, in->a);
+                    break;
+                case IR_BINOP:
+                    printf("    %%v%d = %s %%v%d, %%v%d\n", in->dst, binop_name(in->tok), in->a, in->b);
+                    break;
+                case IR_CALL:
+                    printf("    %%v%d = call @%s(", in->dst, in->sym ? in->sym : "?");
+                    {
+                        int ac = in->arg_count < 8 ? in->arg_count : 8;
+                        for (int k = 0; k < ac; k++) {
+                            if (k > 0) printf(", ");
+                            printf("%%v%d", in->args[k]);
+                        }
+                    }
+                    printf(")\n");
+                    break;
+                case IR_BR:
+                    printf("    br bb%d\n", in->a);
+                    break;
+                case IR_CBR:
+                    printf("    cbr %%v%d, bb%d, bb%lld\n", in->a, in->b, in->imm);
+                    break;
+                case IR_RET:
+                    if (in->a >= 0) printf("    ret %%v%d\n", in->a);
+                    else printf("    ret void\n");
+                    break;
+                case IR_PHI:
+                    printf("    %%v%d = phi @%s.%d (%d preds)\n", in->dst, in->sym ? in->sym : "?", in->ssa_ver, in->arg_count);
+                    break;
+                case IR_NOP:
+                    break;
+            }
+        }
+    }
+    printf("\n");
+}
+
+void ir_dump_program(const Program *prog) {
+    const char *leaf_names[64];
+    int leaf_count = 0;
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *d = &prog->fns[i];
+        if (d->is_extern || !d->body) continue;
+        IrFunc fn;
+        memset(&fn, 0, sizeof(fn));
+        fn.name = d->name;
+        fn.cur_bb = new_bb(&fn);
+        lower_stmt(&fn, d->body);
+        ir_pass_const_fold(&fn);
+        ir_pass_dce(&fn);
+        ir_build_cfg_dom_and_phi(&fn);
+        ir_pass_cse(&fn);
+        ir_pass_licm(&fn);
+        ir_pass_inline_analysis(&fn);
+        if (fn.is_inline_leaf && leaf_count < 64) {
+            leaf_names[leaf_count++] = d->name;
+        }
+        ir_mark_inline_sites(&fn, leaf_names, leaf_count);
+        ir_pass_ssa_rename(&fn);
+        ir_pass_graph_color_regalloc(&fn);
+        ir_print_func(&fn);
+        free(fn.vreg_color);
+        for (size_t bi = 0; bi < fn.block_count; bi++) free(fn.blocks[bi].insts);
+        free(fn.blocks);
+    }
+}

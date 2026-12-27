@@ -1,0 +1,51 @@
+module main;
+import linalg;
+
+fn main() -> i64 {
+    let n: usize = 64 as usize;
+    let bytes: usize = n * n * (8 as usize);
+    let a: *mut f64 = alloc_bytes(bytes) as *mut f64;
+    let b: *mut f64 = alloc_bytes(bytes) as *mut f64;
+    let c_par: *mut f64 = alloc_bytes(bytes) as *mut f64;
+    let c_ref: *mut f64 = alloc_bytes(bytes) as *mut f64;
+
+    unsafe {
+        for i in 0..(n as i64) {
+            for j in 0..(n as i64) {
+                let idx: i64 = i * (n as i64) + j;
+                a[idx] = ((i + j) % 7) as f64;
+                b[idx] = ((i * 2 + j + 1) % 5) as f64;
+            }
+        }
+    }
+
+    matmul_f64_parallel(a as *f64, b as *f64, c_par, n, 2);
+
+    let mut diff_ok: i64 = 1;
+    let mut sum: f64 = 0.0;
+    unsafe {
+        for i in 0..(n as i64) {
+            for j in 0..(n as i64) {
+                let mut acc: f64 = 0.0;
+                for k in 0..(n as i64) {
+                    acc = acc + a[i * (n as i64) + k] * b[k * (n as i64) + j];
+                }
+                c_ref[i * (n as i64) + j] = acc;
+                let d: f64 = c_par[i * (n as i64) + j] - acc;
+                if d > 0.000001 || d < -0.000001 {
+                    diff_ok = 0;
+                }
+                sum = sum + c_par[i * (n as i64) + j];
+            }
+        }
+    }
+
+    free_bytes(a as *mut u8);
+    free_bytes(b as *mut u8);
+    free_bytes(c_par as *mut u8);
+    free_bytes(c_ref as *mut u8);
+
+    println_i64(diff_ok);
+    println_f64(sum);
+    return 0;
+}

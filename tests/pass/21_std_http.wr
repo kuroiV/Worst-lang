@@ -1,0 +1,38 @@
+module main;
+import http;
+
+fn main() -> i64 {
+    let req: *mut u8 = alloc_bytes(22 as usize);
+    let path: *mut u8 = alloc_bytes(32 as usize);
+    let hdr: *mut u8 = alloc_bytes(32 as usize);
+
+    unsafe {
+        // "GET /api/v1 HTTP/1.1\r\n"
+        req[0]  = 71 as u8;  req[1]  = 69 as u8;  req[2]  = 84 as u8;  req[3]  = 32 as u8;
+        req[4]  = 47 as u8;  req[5]  = 97 as u8;  req[6]  = 112 as u8; req[7]  = 105 as u8;
+        req[8]  = 47 as u8;  req[9]  = 118 as u8; req[10] = 49 as u8;  req[11] = 32 as u8;
+        req[12] = 72 as u8;  req[13] = 84 as u8;  req[14] = 84 as u8;  req[15] = 80 as u8;
+        req[16] = 47 as u8;  req[17] = 49 as u8;  req[18] = 46 as u8;  req[19] = 49 as u8;
+        req[20] = 13 as u8;  req[21] = 10 as u8;
+    }
+
+    let is_g: bool = is_get_request(req as *u8, 22 as usize);
+    let is_p: bool = is_post_request(req as *u8, 22 as usize);
+    let plen: i64 = parse_path(req as *u8, 22 as usize, path, 32 as usize);
+    let hlen: i64 = write_status_200_hdr(hdr, 32 as usize);
+
+    let mut ok: bool = false;
+    unsafe {
+        ok = is_g && !is_p && plen == 7 && path[0] == (47 as u8) && path[6] == (49 as u8) && hlen == 19 && hdr[9] == (50 as u8);
+    }
+
+    free_bytes(req);
+    free_bytes(path);
+    free_bytes(hdr);
+
+    if ok {
+        println_i64(21);
+        return 0;
+    }
+    return 1;
+}

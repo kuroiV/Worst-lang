@@ -1,0 +1,19 @@
+module main;
+
+fn main() -> i64 {
+    let buf: *mut u8 = alloc_bytes(16);
+    let mut ok: i64 = 0;
+    unsafe {
+        buf[0] = 65 as u8;
+        buf[1] = 66 as u8;
+        if buf[0] == (65 as u8) && buf[1] == (66 as u8) {
+            ok = 1;
+        }
+    }
+    free_bytes(buf);
+    if ok == 1 {
+        println_str("unsafe ok");
+        return 0;
+    }
+    return 1;
+}

@@ -1,0 +1,32 @@
+module main;
+
+import vec;
+import string;
+import option;
+
+fn main() -> i64 {
+    let mut v: VecI64 = vec_i64_new(2 as usize);
+    for i in 1..11 {
+        v.push(i * 10);
+    }
+    let last: i64 = v.pop();
+    let sum: i64 = v.get(0 as usize) + v.get(8 as usize) + last;
+    v.destroy();
+
+    let mut sb: StrBuf = strbuf_new(2 as usize);
+    sb.push_byte(65 as u8);
+    sb.push_byte(66 as u8);
+    sb.push_byte(67 as u8);
+    let b0: i64 = sb.byte_at(0 as usize) as i64;
+    let b2: i64 = sb.byte_at(2 as usize) as i64;
+    sb.destroy();
+
+    let o1: OptionI64 = some_i64(42);
+    let o2: OptionI64 = none_i64();
+    let r1: ResultI64 = ok_i64(7);
+    let r2: ResultI64 = err_i64(1);
+
+    let total: i64 = sum + b0 + b2 + o1.unwrap_or(0) + o2.unwrap_or(5) + r1.unwrap_or(0) + r2.unwrap_or(3);
+    println_i64(total);
+    return 0;
+}

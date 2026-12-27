@@ -1,0 +1,45 @@
+module bits;
+
+pub fn rotl64(x: u64, r: u64) -> u64 {
+    let s: u64 = r & (63 as u64);
+    if s == (0 as u64) { return x; }
+    return (x << s) | (x >> ((64 as u64) - s));
+}
+
+pub fn rotr64(x: u64, r: u64) -> u64 {
+    let s: u64 = r & (63 as u64);
+    if s == (0 as u64) { return x; }
+    return (x >> s) | (x << ((64 as u64) - s));
+}
+
+pub fn popcount64(x: u64) -> i64 {
+    let mut v: u64 = x;
+    let mut c: i64 = 0;
+    while v != (0 as u64) {
+        v = v & (v - (1 as u64));
+        c = c + 1;
+    }
+    return c;
+}
+
+pub fn is_pow2_u64(x: u64) -> bool {
+    return x != (0 as u64) && (x & (x - (1 as u64))) == (0 as u64);
+}
+
+pub fn next_pow2_u64(x: u64) -> u64 {
+    if x <= (1 as u64) { return 1 as u64; }
+    let mut v: u64 = x - (1 as u64);
+    v = v | (v >> 1);
+    v = v | (v >> 2);
+    v = v | (v >> 4);
+    v = v | (v >> 8);
+    v = v | (v >> 16);
+    v = v | (v >> 32);
+    return v + (1 as u64);
+}
+
+pub fn align_up(val: usize, align: usize) -> usize {
+    if align <= (1 as usize) { return val; }
+    let mask: usize = align - (1 as usize);
+    return (val + mask) & (0 as usize - align);
+}

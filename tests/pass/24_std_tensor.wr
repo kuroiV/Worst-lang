@@ -1,0 +1,36 @@
+module main;
+import tensor;
+
+fn main() -> i64 {
+    let a: *mut f64 = alloc_bytes(48 as usize) as *mut f64;   // 2x3
+    let bias: *mut f64 = alloc_bytes(24 as usize) as *mut f64; // 1x3 broadcast
+    let b: *mut f64 = alloc_bytes(48 as usize) as *mut f64;   // 2x3
+    let t: *mut f64 = alloc_bytes(48 as usize) as *mut f64;   // 3x2
+
+    unsafe {
+        a[0] = 1.0; a[1] = 2.0; a[2] = 3.0;
+        a[3] = 4.0; a[4] = 5.0; a[5] = 6.0;
+        bias[0] = 10.0; bias[1] = 20.0; bias[2] = 30.0;
+    }
+
+    tensor_add_broadcast_row(a as *f64, bias as *f64, b, 2 as usize, 3 as usize);
+    tensor_transpose(b as *f64, t, 2 as usize, 3 as usize);
+    let s: f64 = tensor_sum(t as *f64, 6 as usize);
+
+    let mut ok: bool = false;
+    unsafe {
+        // b = [[11,22,33],[14,25,36]], t = [[11,14],[22,25],[33,36]], sum = 141
+        ok = t[0] == 11.0 && t[1] == 14.0 && t[5] == 36.0 && s > 140.9 && s < 141.1;
+    }
+
+    free_bytes(a as *mut u8);
+    free_bytes(bias as *mut u8);
+    free_bytes(b as *mut u8);
+    free_bytes(t as *mut u8);
+
+    if ok {
+        println_i64(24);
+        return 0;
+    }
+    return 1;
+}

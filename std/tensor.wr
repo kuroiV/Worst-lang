@@ -1,0 +1,54 @@
+module tensor;
+
+// Minimal CPU 2D Tensor operations (row-major f64 buffers)
+
+pub fn tensor_fill(out: *mut f64, n: usize, val: f64) -> void {
+    unsafe {
+        for i in 0..(n as i64) {
+            out[i] = val;
+        }
+    }
+}
+
+pub fn tensor_add_broadcast_row(x: *f64, row_bias: *f64, out: *mut f64, rows: usize, cols: usize) -> void {
+    let r: i64 = rows as i64;
+    let c: i64 = cols as i64;
+    unsafe {
+        for i in 0..r {
+            let base: i64 = i * c;
+            for j in 0..c {
+                out[base + j] = x[base + j] + row_bias[j];
+            }
+        }
+    }
+}
+
+pub fn tensor_transpose(x: *f64, out: *mut f64, rows: usize, cols: usize) -> void {
+    let r: i64 = rows as i64;
+    let c: i64 = cols as i64;
+    unsafe {
+        for i in 0..r {
+            for j in 0..c {
+                out[j * r + i] = x[i * c + j];
+            }
+        }
+    }
+}
+
+pub fn tensor_scale(x: *f64, out: *mut f64, n: usize, s: f64) -> void {
+    unsafe {
+        for i in 0..(n as i64) {
+            out[i] = x[i] * s;
+        }
+    }
+}
+
+pub fn tensor_sum(x: *f64, n: usize) -> f64 {
+    let mut acc: f64 = 0.0;
+    unsafe {
+        for i in 0..(n as i64) {
+            acc = acc + x[i];
+        }
+    }
+    return acc;
+}
