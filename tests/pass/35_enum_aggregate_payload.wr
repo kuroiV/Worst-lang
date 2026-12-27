@@ -1,0 +1,24 @@
+module main;
+
+struct Packet {
+    bytes: [3]u8,
+}
+
+enum Message {
+    Data(Packet),
+    Empty,
+}
+
+fn main() -> i64 {
+    let message = Message::Data(Packet { bytes: [7 as u8, 8 as u8, 9 as u8] });
+    match message {
+        Message::Data(packet) => {
+            if packet.bytes[0] == 7 as u8 && packet.bytes[1] == 8 as u8 && packet.bytes[2] == 9 as u8 {
+                return 0;
+            }
+            return 1;
+        },
+        Message::Empty => { return 2; },
+    }
+    return 3;
+}
