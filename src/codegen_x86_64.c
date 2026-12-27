@@ -479,6 +479,13 @@ static bool is_simple_rhs(CG64 *c, const Expr *e, char *out_op, size_t cap) {
     return false;
 }
 
+static void normalize_register_result(CG64 *c, const Type *t, const char *reg) {
+    if (!t || (!type_is_int(t) && t->kind != TY_BOOL) || t->size >= 8) return;
+    fprintf(c->out, "    mov rax, %s\n", reg);
+    normalize_integer_result(c, t);
+    fprintf(c->out, "    mov %s, rax\n", reg);
+}
+
 static void emit_expr_raw(CG64 *c, Expr *e) {
     if (!e) return;
     switch (e->kind) {
@@ -710,10 +717,12 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                             !expr_has_call(bin->u.binary.rhs)) {
                             if (is_simple_rhs(c, bin->u.binary.rhs, rop, sizeof(rop))) {
                                 fprintf(c->out, "    %s %s, %s\n", mnem, r, rop);
+                                normalize_register_result(c, e->type, r);
                                 break;
                             }
                             emit_expr(c, bin->u.binary.rhs);
                             fprintf(c->out, "    %s %s, rax\n", mnem, r);
+                            normalize_register_result(c, e->type, r);
                             break;
                         }
                     }
@@ -722,6 +731,7 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                         else if (e->u.assign.op == TOK_PLUSEQ) fprintf(c->out, "    add %s, %s\n", r, rop);
                         else if (e->u.assign.op == TOK_MINUSEQ) fprintf(c->out, "    sub %s, %s\n", r, rop);
                         else if (e->u.assign.op == TOK_STAREQ) fprintf(c->out, "    imul %s, %s\n", r, rop);
+                        normalize_register_result(c, e->type, r);
                         break;
                     }
                     emit_expr(c, e->u.assign.rhs);
@@ -732,6 +742,7 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                     else if (e->u.assign.op == TOK_SLASHEQ) {
                         if (type_is_unsigned_int(e->type)) fprintf(c->out, "    mov rcx, rax\n    mov rax, %s\n    xor edx, edx\n    div rcx\n    mov %s, rax\n", r, r);
                     }
+                    normalize_register_result(c, e->type, r);
                     break;
                 }
             }
