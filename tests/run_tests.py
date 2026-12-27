@@ -1,5 +1,5 @@
-import platform
 #!/usr/bin/env python3
+import platform
 import glob
 import os
 import random
@@ -23,7 +23,7 @@ def fail(name, detail=""):
 
 print("=== 1. Positive Conformance Tests (x86_64 & C11 backends) ===")
 for path in sorted(glob.glob("tests/pass/*.wr")):
-    outputs = {}
+    results = {}
     for backend in (["x86_64", "c"] if platform.machine().lower() in ("x86_64", "amd64") else ["c"]):
         res = subprocess.run([WORST, "run", path, f"--backend={backend}"],
                              capture_output=True, text=True, errors="replace", timeout=15)
@@ -31,14 +31,15 @@ for path in sorted(glob.glob("tests/pass/*.wr")):
             fail(f"{os.path.basename(path)} [{backend}]", 
                  f"non-UTF-8 process output: stdout={res.stdout!r} stderr={res.stderr!r}")
             continue
+        results[backend] = (res.stdout, res.returncode)
         if res.returncode != 0:
             fail(f"{os.path.basename(path)} [{backend}]", f"rc={res.returncode} stderr={res.stderr.strip()}")
         else:
-            outputs[backend] = res.stdout.strip()
             ok(f"{os.path.basename(path)} [{backend}]")
-    if len(outputs) == 2 and outputs["x86_64"] != outputs["c"]:
+    if len(results) == 2 and results["x86_64"] != results["c"]:
         fail(f"{os.path.basename(path)} [differential]",
-             f"x86_64={outputs['x86_64']!r} vs c={outputs['c']!r}")
+             f"x86_64=(stdout={results['x86_64'][0]!r}, rc={results['x86_64'][1]}) "
+             f"vs c=(stdout={results['c'][0]!r}, rc={results['c'][1]})")
 
 print("\n=== 2. Negative Safety Tests (Ownership, Borrow Checker, Lifetimes, Unsafe) ===")
 for path in sorted(glob.glob("tests/fail/*.wr")):
@@ -195,6 +196,44 @@ for i in range(300):
         os.unlink(fpath)
 if fuzz_crashes == 0:
     ok("fuzz_300_mutated_inputs (0 crashes)")
+
+# Mutation smoke tests that enter the code-generation path. Rejection is expected;
+# a signal or timeout is a compiler failure. This is not coverage-guided fuzzing.
+codegen_crashes = 0
+codegen_attempts = 0
+for i in range(80):
+    base = list(rng.choice(corpus))
+    for _ in range(rng.randint(1, 6)):
+        pos = rng.randint(0, max(0, len(base) - 1))
+        op = rng.choice(["ins", "del", "rep"])
+        ch = rng.choice("abcdefghijklmnopqrstuvwxyz0123456789{}()[];:&*+-=<> ")
+        if op == "ins":
+            base.insert(pos, ch)
+        elif op == "del" and base:
+            base.pop(pos)
+        elif base:
+            base[pos] = ch
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write("".join(base))
+        fpath = tf.name
+    out_path = fpath + ".out"
+    try:
+        codegen_attempts += 1
+        try:
+            res = subprocess.run([WORST, "build", fpath, "--backend=c", "-o", out_path],
+                                 capture_output=True, text=True, errors="replace", timeout=5)
+            if res.returncode < 0:
+                codegen_crashes += 1
+                fail(f"codegen_fuzz_{i}", f"compiler crashed with signal {-res.returncode}")
+        except subprocess.TimeoutExpired:
+            codegen_crashes += 1
+            fail(f"codegen_fuzz_{i}", "compiler timed out")
+    finally:
+        os.unlink(fpath)
+        if os.path.exists(out_path):
+            os.unlink(out_path)
+if codegen_crashes == 0:
+    ok(f"codegen_fuzz_{codegen_attempts}_mutated_inputs (0 crashes/timeouts)")
 
 print("\n=== 8. Toolchain CLI Tests ===")
 for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],

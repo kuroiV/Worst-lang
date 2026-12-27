@@ -8,21 +8,61 @@ permissions:
   contents: read
 
 jobs:
-  build-test:
-    name: Build and test (${{ matrix.runner }})
+  compiler-matrix:
+    name: Build and test (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        runner:
-          - ubuntu-latest
-          - ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        if: matrix.compiler == 'clang'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: Build with warnings as errors
+        run: make clean all check CC=${{ matrix.compiler }}
+      - name: Run conformance, safety, differential, fuzz and LSP tests
+        run: make test
+
+  sanitizers:
+    name: ASan + UBSan (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        if: matrix.compiler == 'clang'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: Build instrumented compiler
+        run: >-
+          make clean all check
+          CC=${{ matrix.compiler }}
+          CFLAGS="-std=c11 -O1 -g -Wall -Wextra -Werror -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Run instrumented compiler tests
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: make test
+
+  arm64-c-backend:
+    name: Build and test (Linux ARM64 C backend)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build with warnings as errors
         run: make clean all check
-      - name: Run conformance, safety, fuzz and LSP tests
+      - name: Run conformance, safety, differential, fuzz and LSP tests
         run: make test
       - name: Verify clean target
         run: |

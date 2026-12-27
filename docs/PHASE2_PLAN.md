@@ -1,0 +1,23 @@
+# Phase 2 — Compiler foundations
+
+## Baseline (before Phase 2 changes)
+
+The previous main revision was af503fce537f248f903ce739f4077ab842849de6.
+
+The GitHub Actions run for that exact revision completed successfully:
+- Linux x86-64: make clean all check and make test; **115 passed, 0 failed**.
+- Linux ARM64: make clean all check and make test; **83 passed, 0 failed**. The ARM64 runner exercises the C backend; it does not execute x86-64 assembly.
+
+A local make / make test invocation could not be performed in the editing environment because outbound DNS/network access to GitHub is unavailable. The CI results above are the actual pre-change command results, not a claim of a local run.
+
+## Work plan
+
+1. **Specification and test contract** — document current integer, overflow, evaluation-order, ownership, borrow, and unsafe behavior; compare backend stdout and exit status, not merely successful output text.
+2. **Sanitizer/compiler matrix** — run the compiler test suite with GCC and Clang, and add AddressSanitizer + UndefinedBehaviorSanitizer jobs. Keep ARM64 C-backend coverage.
+3. **Fuzzing coverage** — exercise lexer/parser/sema with mutated source and code generation with build attempts; report crashes distinctly from expected rejection. Increase coverage only while keeping CI bounded and reproducible.
+4. **Diagnostics** — audit high-value safety/type errors for source location, cause, and actionable suggestions; add regression tests for each diagnostic improvement.
+5. **Audit and report** — review src/, runtime/, std/, tests/, and docs; list unverified targets and unresolved safety/miscompile risks. Do not mark Phase 2 complete while sanitizer or differential jobs fail.
+
+## Release gate reminder
+
+A passing CI run is evidence for the cases executed, not a proof of safety. Version 1.0 still requires both-backend conformance, no known open safety/miscompile bugs, 24-hour fuzzing without crashes, and a clean first-program installation path.
