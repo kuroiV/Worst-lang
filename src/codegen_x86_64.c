@@ -959,12 +959,26 @@ static void emit_expr_raw(CG64 *c, Expr *e) {
                 break;
             }
             emit_lvalue_addr(c, e);
-            emit_load_sized(c, e->type ? e->type->size : 8, type_is_float(e->type));
+            if (e->type && (e->type->kind == TY_STRUCT || e->type->kind == TY_ARRAY || e->type->kind == TY_ENUM)) {
+                /* Aggregate expressions evaluate to their storage address. */
+            } else if (e->type && (e->type->kind == TY_STR || e->type->kind == TY_SLICE)) {
+                fprintf(c->out, "    mov rdx, QWORD PTR [rax + 8]\n");
+                fprintf(c->out, "    mov rax, QWORD PTR [rax]\n");
+            } else {
+                emit_load_sized(c, e->type ? e->type->size : 8, type_is_float(e->type));
+            }
             break;
         }
         case EXPR_INDEX:
             emit_lvalue_addr(c, e);
-            emit_load_sized(c, e->type ? e->type->size : 8, type_is_float(e->type));
+            if (e->type && (e->type->kind == TY_STRUCT || e->type->kind == TY_ARRAY || e->type->kind == TY_ENUM)) {
+                /* Aggregate elements evaluate to their storage address. */
+            } else if (e->type && (e->type->kind == TY_STR || e->type->kind == TY_SLICE)) {
+                fprintf(c->out, "    mov rdx, QWORD PTR [rax + 8]\n");
+                fprintf(c->out, "    mov rax, QWORD PTR [rax]\n");
+            } else {
+                emit_load_sized(c, e->type ? e->type->size : 8, type_is_float(e->type));
+            }
             break;
         case EXPR_SLICE: {
             Type *at = e->u.slice.arr->type;
