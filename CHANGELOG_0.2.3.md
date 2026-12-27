@@ -33,3 +33,5 @@ Generic monomorphization and full lifetime analysis remain planned work; this re
 
 - Validate both slice endpoints in the native runtime: reject reversed ranges and ends beyond the source length before computing the resulting length.
 - Update C11 and x86-64 code generation to use the shared range-check helper and add runtime regressions for both invalid cases.
+
+- Route C backend slice construction through `worst_slice_make`, which checks both endpoints and offset multiplication before performing pointer arithmetic.
