@@ -241,7 +241,13 @@ static void resolve_imports(const char *input_path, Program *prog) {
             g_error_count++;
             return;
         }
-        TokenList mtoks = lex_source(cand, msrc);
+        /*
+         * SrcLoc stores the filename pointer in every token/AST node.
+         * cand is stack storage, so retaining it makes imported diagnostics
+         * and later code generation read a dangling filename after return.
+         */
+        char *module_filename = xstrdup(cand);
+        TokenList mtoks = lex_source(module_filename, msrc);
         Program *mp = parse_program(&mtoks);
         if (g_error_count > 0) return;
 
