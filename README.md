@@ -68,7 +68,7 @@ Nested blocks are supported. Statements in indentation blocks may omit the trail
 - The first statement establishes the block's indentation width. Sibling statements must align with it.
 - Nested blocks must use a deeper indentation level.
 - A block must contain at least one indented statement; empty blocks are rejected.
-- Blank lines and line or inline `//` comments are accepted.
+- Blank lines, line or inline `//` comments, and nested `/* ... */` block comments are accepted. Block comments are masked as whitespace while preserving source line numbers.
 - Keep complex multiline expressions and mixed indentation/brace layouts in the established brace syntax.
 
 ### Tooling
