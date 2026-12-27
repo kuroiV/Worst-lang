@@ -1091,7 +1091,8 @@ static void check_stmt(Sema *s, Stmt *st) {
                         if (strcmp(st_ty->variants[v].name, arm->variant_name) == 0) {
                             arm->tag_val = st_ty->variants[v].tag_value;
                             if (arm->bind_name && st_ty->variants[v].payload) {
-                                push_var(s, arm->bind_name, st_ty->variants[v].payload, false, false);
+                                arm->bind_type = st_ty->variants[v].payload;
+                                push_var(s, arm->bind_name, arm->bind_type, false, false);
                             }
                             break;
                         }
