@@ -536,10 +536,12 @@ static int cmd_doc(const char *input_path) {
     char *src = read_entire_file(input_path, NULL);
     if (!src) return 1;
     char *normalized_src = normalize_indentation_source(input_path, src);
+    if (g_error_count > 0) return 1;
     TokenList toks = lex_source(input_path, normalized_src);
+    if (g_error_count > 0) return 1;
     Program *prog = parse_program(&toks);
     if (g_error_count > 0) return 1;
-    sema_analyze(prog);
+    if (!sema_analyze(prog)) return 1;
 
     printf("# Module `%s`\n\n", prog->module_name ? prog->module_name : "anonymous");
     if (prog->struct_count > 0) {
