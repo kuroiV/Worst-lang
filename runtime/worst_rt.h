@@ -26,20 +26,20 @@ typedef struct {
 #endif
 
 WORST_NORETURN void worst_bounds_panic(size_t idx, size_t len);
-WORST_NORETURN void worst_slice_panic(size_t hi, size_t len);
+WORST_NORETURN void worst_slice_range_panic(size_t lo, size_t hi, size_t len);
 
 #ifdef WORST_C_BACKEND
 static inline size_t worst_bounds_check(size_t idx, size_t len) {
     if (WORST_UNLIKELY(idx >= len)) worst_bounds_panic(idx, len);
     return idx;
 }
-static inline size_t worst_slice_check(size_t hi, size_t len) {
-    if (WORST_UNLIKELY(hi > len)) worst_slice_panic(hi, len);
-    return hi;
+static inline size_t worst_slice_range_check(size_t lo, size_t hi, size_t len) {
+    if (WORST_UNLIKELY(lo > hi || hi > len)) worst_slice_range_panic(lo, hi, len);
+    return hi - lo;
 }
 #else
 size_t worst_bounds_check(size_t idx, size_t len);
-size_t worst_slice_check(size_t hi, size_t len);
+size_t worst_slice_range_check(size_t lo, size_t hi, size_t len);
 #endif
 
 void worst_print_str(worst_str s);
