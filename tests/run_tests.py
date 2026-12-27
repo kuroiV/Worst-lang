@@ -101,6 +101,8 @@ for path in sorted(glob.glob("tests/fail/*.wr")):
             "34_newline_character_literal.wr": "newline in character literal",
             "35_incomplete_character_escape.wr": "incomplete character escape",
             "36_multibyte_character_literal.wr": "character literal must contain exactly one byte",
+            "37_comparison_type_mismatch.wr": "comparison type mismatch",
+            "38_logical_non_bool.wr": "logical operator requires bool operands",
         }
         expected_hint = hint_by_test.get(os.path.basename(path))
         if expected_hint and expected_hint not in res.stderr:
