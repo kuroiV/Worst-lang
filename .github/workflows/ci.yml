@@ -33,6 +33,13 @@ jobs:
         env:
           WORST_CC: ${{ matrix.compiler }}
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 42 --artifact-dir /tmp/worst-fuzz-smoke
+      - name: Preserve fuzz artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-smoke-${{ matrix.compiler }}
+          path: /tmp/worst-fuzz-smoke/
+          if-no-files-found: ignore
 
   sanitizers:
     name: ASan + UBSan (${{ matrix.compiler }})
@@ -68,6 +75,13 @@ jobs:
           WORST_CC: ${{ matrix.compiler }}
           WORST_SANITIZE: "1"
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 43 --artifact-dir /tmp/worst-fuzz-asan
+      - name: Preserve sanitizer fuzz artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-asan-${{ matrix.compiler }}
+          path: /tmp/worst-fuzz-asan/
+          if-no-files-found: ignore
 
   arm64-c-backend:
     name: Build and test (Linux ARM64 C backend)
@@ -85,6 +99,13 @@ jobs:
         env:
           WORST_CC: gcc
         run: python3 tests/fuzz_stress.py --duration-seconds 20 --seed 44 --artifact-dir /tmp/worst-fuzz-arm64
+      - name: Preserve ARM64 fuzz artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worst-fuzz-arm64
+          path: /tmp/worst-fuzz-arm64/
+          if-no-files-found: ignore
       - name: Verify clean target
         run: |
           make clean
