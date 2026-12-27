@@ -25,7 +25,9 @@ make
 
 ## Indentation blocks (experimental)
 
-Indentation-delimited blocks are accepted alongside the existing brace syntax. Use spaces (not tabs); statements inside a block must align consistently. Line and inline `//` comments are supported.
+WORST accepts indentation-delimited blocks in addition to its established `{}` syntax. This is an opt-in compatibility syntax: the compiler normalizes indentation blocks into the existing brace-based grammar before lexing and parsing. Existing brace-based projects remain valid and do not need to be rewritten.
+
+### Example
 
 ```worst
 fn add(a: i64, b: i64) -> i64:
@@ -33,13 +35,44 @@ fn add(a: i64, b: i64) -> i64:
 
 fn main() -> i64:
     let answer = add(20, 22)
+
     if answer == 42:
         return 0
-    return 1
+    else:
+        return 1
 ```
 
-The indentation form is currently normalized into the existing parser grammar. It is not yet a separate lexer/parser mode; advanced multiline expressions and mixed indentation/brace layouts should use the established brace syntax. `worst fmt` accepts indentation input but currently emits the canonical brace-based format.
+The normalizer currently recognizes these block headers:
 
+- `fn name(...):` and `pub fn name(...):`
+- `if condition:`, `else if condition:`, and `else:`
+- `while condition:`
+- `for name in range:`
+- `unsafe:`
+
+Nested blocks are supported. Statements in indentation blocks may omit the trailing semicolon; the normalizer inserts the separator required by the existing parser. Existing explicit-brace blocks can still be used in ordinary brace-based code.
+
+### Indentation rules
+
+- Use spaces only. Tabs used for indentation are rejected with a source diagnostic.
+- The first statement establishes the block's indentation width. Sibling statements must align with it.
+- Nested blocks must use a deeper indentation level.
+- A block must contain at least one indented statement; empty blocks are rejected.
+- Blank lines and line or inline `//` comments are accepted.
+- Keep complex multiline expressions and mixed indentation/brace layouts in the established brace syntax.
+
+### Tooling
+
+Indentation input is normalized before the compiler's normal frontend for `build`, `run`, and `check`; it is also accepted by `fmt`, `lint`, `doc`, and `ir`. Imported modules are normalized as well. The formatter deliberately emits canonical brace-based WORST rather than preserving indentation style:
+
+```sh
+./worst check src/main.wr
+./worst run src/main.wr
+./worst fmt src/main.wr
+./worst fmt src/main.wr --write
+```
+
+This feature is experimental and is implemented as a source-normalization pass, not as a separate lexer/parser mode. The brace syntax remains the canonical and most thoroughly established form.
 ## Documentation
 - [Language Specification](docs/SPEC.md)
 - [Memory Model & Adversarial Audit](docs/MEMORY_MODEL.md)
