@@ -12,7 +12,7 @@ pub fn is_sorted_i64(ptr: *i64, len: usize) -> bool {
     if len <= (1 as usize) { return true; }
     if (ptr as usize) == (0 as usize) { panic("is_sorted_i64 received a null input pointer"); }
     unsafe {
-        for i in 1..(len as i64) {
+        for i in 1..n {
             if ptr[i] < ptr[i - 1] {
                 return false;
             }
@@ -73,7 +73,7 @@ pub fn binary_search_i64(ptr: *i64, len: usize, target: i64) -> i64 {
     let n: i64 = checked_sort_len(len);
     if len > (0 as usize) && (ptr as usize) == (0 as usize) { panic("binary_search_i64 received a null input pointer"); }
     let mut lo: i64 = 0;
-    let mut hi: i64 = (len as i64) - 1;
+    let mut hi: i64 = n - 1;
     unsafe {
         while lo <= hi {
             let mid: i64 = lo + (hi - lo) / 2;
