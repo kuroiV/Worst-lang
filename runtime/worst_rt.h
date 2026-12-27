@@ -37,6 +37,16 @@ static inline size_t worst_slice_range_check(size_t lo, size_t hi, size_t len) {
     if (WORST_UNLIKELY(lo > hi || hi > len)) worst_slice_range_panic(lo, hi, len);
     return hi - lo;
 }
+static inline worst_slice worst_slice_make(void *base, size_t lo, size_t hi,
+                                           size_t len, size_t elem_size) {
+    if (WORST_UNLIKELY(lo > hi || hi > len)) worst_slice_range_panic(lo, hi, len);
+    if (WORST_UNLIKELY(elem_size != 0 && lo > SIZE_MAX / elem_size))
+        worst_slice_range_panic(lo, hi, len);
+    worst_slice result = {0};
+    result.ptr = (uint8_t *)base + lo * elem_size;
+    result.len = hi - lo;
+    return result;
+}
 #else
 size_t worst_bounds_check(size_t idx, size_t len);
 size_t worst_slice_range_check(size_t lo, size_t hi, size_t len);
