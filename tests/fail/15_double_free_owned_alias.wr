@@ -1,0 +1,9 @@
+module main;
+
+fn main() -> i64 {
+    let ptr: *mut u8 = alloc_bytes(8);
+    let alias: *mut u8 = ptr as *mut u8;
+    free_bytes(ptr);
+    free_bytes(alias);
+    return 0;
+}
