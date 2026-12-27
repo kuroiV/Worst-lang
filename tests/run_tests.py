@@ -483,6 +483,32 @@ for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
     else:
         fail(f"cli {' '.join(args[:2])}", res.stderr)
 
+print("\\n=== 8a. Experimental Backend Codegen Semantics ===")
+backend_fixture = "tests/pass/48_backend_integer_semantics.wr"
+for backend, suffix, expected in [
+    ("wasm", "wat", ["i64.div_u", "i64.rem_u", "i64.shr_u", "i64.lt_u",
+                     "i64.extend_i32_u", "(if (result i64)"]),
+    ("arm64", "s", ["udiv x0", "msub x0", "lsr x0", "cset x0, lo",
+                    "b.eq .Larm", "b.ne .Larm"]),
+]:
+    output = os.path.join(tempfile.gettempdir(), f"worst_backend_semantics.{suffix}")
+    res = subprocess.run([WORST, "build", backend_fixture, f"--backend={backend}",
+                          "-o", output], capture_output=True, text=True, timeout=10)
+    if res.returncode != 0:
+        fail(f"{backend} backend semantic codegen", res.stderr)
+        continue
+    try:
+        with open(output, encoding="utf-8") as generated:
+            code = generated.read()
+        missing = [marker for marker in expected if marker not in code]
+        if missing:
+            fail(f"{backend} backend semantic codegen", f"missing markers: {missing}")
+        else:
+            ok(f"{backend} unsigned arithmetic/comparison and logical codegen")
+    finally:
+        if os.path.exists(output):
+            os.unlink(output)
+
 
 print("\\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
