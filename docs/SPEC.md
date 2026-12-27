@@ -106,6 +106,7 @@ Raw pointer dereference and raw pointer indexing require an unsafe block. Unsafe
 The compiler provides printing, allocation/free, panic, monotonic clock, file, networking, threading, atomic, and math intrinsics as registered in src/sema.c and implemented by the runtime or platform support.
 
 Exact intrinsic signatures are defined by builtin registration and runtime/worst_rt.h. These low-level APIs are platform-dependent; consult their declarations before use.
+The standard-library `thread.parallel_sum_i64` helper accumulates modulo 2^64 and returns the resulting two's-complement `i64` bit pattern; this helper's wraparound contract is explicit and does not change the language's general signed-overflow rules.
 
 ## 8. Backends and targets
 - Native x86-64 System V assembly backend: [IMPLEMENTED] for the tested Linux x86-64 target.
