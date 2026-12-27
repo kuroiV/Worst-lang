@@ -22,8 +22,11 @@ own struct VecI64 {
 
 impl VecI64 {
     pub fn push(self: &mut VecI64, val: i64) -> void {
-        let len_i64: i64 = checked_vec_len(self.len);
+        if self.cap > 1152921504606846975 as usize {
+            panic("VecI64 capacity overflow or allocation size overflow");
+        }
         let cap_safe: usize = checked_vec_capacity(self.cap);
+        let len_i64: i64 = checked_vec_len(self.len);
         if self.len >= cap_safe {
             let max_value: usize = (0 as usize) - (1 as usize);
             if self.cap > 576460752303423487 as usize {
