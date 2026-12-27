@@ -417,21 +417,21 @@ static void emit_c_expr(CGC *c, Expr *e) {
         }
         case EXPR_SLICE: {
             Type *at = e->u.slice.arr->type;
-            fprintf(out, "((worst_slice){ .ptr = (void *)((");
+            fputs("worst_slice_make((void *)(", out);
             emit_c_expr(c, e->u.slice.arr);
             if (at->kind == TY_SLICE || at->kind == TY_STR) fputs(".ptr", out);
-            fputs(") + (", out);
-            emit_c_expr(c, e->u.slice.lo);
-            fputs(")), .len = (worst_slice_range_check((size_t)(", out);
+            fputs("), (size_t)(", out);
             emit_c_expr(c, e->u.slice.lo);
             fputs("), (size_t)(", out);
             emit_c_expr(c, e->u.slice.hi);
-            if (at->kind == TY_ARRAY) fprintf(out, "), %zu)) })", at->array_len);
+            if (at->kind == TY_ARRAY) fprintf(out, "), %zu, sizeof(", at->array_len);
             else {
                 fputs("), ", out);
                 emit_c_expr(c, e->u.slice.arr);
-                fputs(".len)) })", out);
+                fputs(".len, sizeof(", out);
             }
+            emit_c_type(out, at->elem, NULL);
+            fputs("))", out);
             break;
         }
         case EXPR_STRUCT_LIT:
