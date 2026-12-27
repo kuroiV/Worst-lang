@@ -262,6 +262,18 @@ overflow_cases = [
     ("base64_null_buffer",
      "module main; import base64; fn main() -> i64 { b64_encode(0 as *u8, 1 as usize, 0 as *mut u8); return 0; }",
      "b64_encode received a null buffer pointer"),
+    ("tensor_dimension_exceeds_i64",
+     "module main; import tensor; fn main() -> i64 { tensor_fill(1 as *mut f64, ((0 as usize) - (1 as usize)), 0.0); return 0; }",
+     "tensor dimension exceeds supported i64 index range"),
+    ("tensor_element_count_overflow",
+     "module main; import tensor; fn main() -> i64 { tensor_transpose(0 as *f64, 0 as *mut f64, 4294967296 as usize, 4294967296 as usize); return 0; }",
+     "tensor element count exceeds supported i64 index range"),
+    ("nn_dimension_exceeds_i64",
+     "module main; import nn; fn main() -> i64 { relu_inplace(1 as *mut f64, ((0 as usize) - (1 as usize))); return 0; }",
+     "NN dimension exceeds supported i64 index range"),
+    ("nn_matrix_element_count_overflow",
+     "module main; import nn; fn main() -> i64 { dense_forward(0 as *f64, 0 as *f64, 0 as *f64, 0 as *mut f64, 4294967296 as usize, 4294967296 as usize); return 0; }",
+     "NN matrix element count exceeds supported i64 index range"),
 ]
 for case_name, case_source, expected_message in overflow_cases:
     with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
