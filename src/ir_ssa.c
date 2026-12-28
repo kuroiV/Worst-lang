@@ -145,12 +145,10 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
             return val;
         }
         case EXPR_CALL: {
-            int arg_regs[8];
-            int ac = 0;
-            for (size_t i = 0; i < e->u.call.arg_count; i++) {
-                int ar = lower_expr(fn, e->u.call.args[i]);
-                if (ac < 8) arg_regs[ac++] = ar;
-            }
+            size_t ac = e->u.call.arg_count;
+            int *arg_regs = ac ? xmalloc(ac * sizeof(int)) : NULL;
+            for (size_t i = 0; i < ac; i++)
+                arg_regs[i] = lower_expr(fn, e->u.call.args[i]);
             int d = fn->next_vreg++;
             const char *cname = e->u.call.resolved_name
                                     ? e->u.call.resolved_name
@@ -158,11 +156,8 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
                                            ? e->u.call.callee->u.ident.name
                                            : "<fn>");
             IrInst *in = emit_ir(fn, IR_CALL, d, -1, -1, 0, TOK_EOF, cname);
-            in->arg_count = ac;
-            if (ac > 0) {
-                in->args = xmalloc((size_t)ac * sizeof(int));
-                for (int i = 0; i < ac; i++) in->args[i] = arg_regs[i];
-            }
+            in->arg_count = (int)ac;
+            in->args = arg_regs;
             return d;
         }
         case EXPR_CAST: {
@@ -176,8 +171,16 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
     }
 }
 
+static int ir_current_block_terminated(const IrFunc *fn) {
+    if (fn->cur_bb < 0 || (size_t)fn->cur_bb >= fn->block_count) return 1;
+    const IrBlock *bb = &fn->blocks[fn->cur_bb];
+    if (bb->count == 0) return 0;
+    IrOp op = bb->insts[bb->count - 1].op;
+    return op == IR_BR || op == IR_CBR || op == IR_RET;
+}
+
 static void lower_stmt(IrFunc *fn, const Stmt *st) {
-    if (!st) return;
+    if (!st || ir_current_block_terminated(fn)) return;
     switch (st->kind) {
         case STMT_BLOCK:
             for (size_t i = 0; i < st->u.block.count; i++) {
@@ -208,12 +211,14 @@ static void lower_stmt(IrFunc *fn, const Stmt *st) {
 
             fn->cur_bb = then_bb;
             lower_stmt(fn, st->u.ifs.then_br);
-            emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+            if (!ir_current_block_terminated(fn))
+                emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
 
             if (else_bb >= 0) {
                 fn->cur_bb = else_bb;
                 lower_stmt(fn, st->u.ifs.else_br);
-                emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+                if (!ir_current_block_terminated(fn))
+                    emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
             }
             fn->cur_bb = merge_bb;
             break;
@@ -230,7 +235,8 @@ static void lower_stmt(IrFunc *fn, const Stmt *st) {
 
             fn->cur_bb = body_bb;
             lower_stmt(fn, st->u.whiles.body);
-            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+            if (!ir_current_block_terminated(fn))
+                emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
 
             fn->cur_bb = exit_bb;
             break;
@@ -250,7 +256,8 @@ static void lower_stmt(IrFunc *fn, const Stmt *st) {
 
             fn->cur_bb = body_bb;
             lower_stmt(fn, st->u.fors.body);
-            emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+            if (!ir_current_block_terminated(fn))
+                emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
 
             fn->cur_bb = exit_bb;
             break;
