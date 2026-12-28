@@ -29,6 +29,9 @@ jobs:
         env:
           WORST_CC: ${{ matrix.compiler }}
         run: make test
+      - name: Run x86-64 and C backend performance benchmarks
+        if: matrix.compiler == 'gcc'
+        run: make bench
       - name: Run 20-second mutation fuzz smoke
         env:
           WORST_CC: ${{ matrix.compiler }}
