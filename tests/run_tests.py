@@ -857,5 +857,44 @@ finally:
     os.unlink(ssa_loop_path)
 
 
+print("\\n=== 16. SSA nested-loop iterated-frontier regression ===")
+ssa_nested_source = """module main;
+fn main() -> i64 {
+    let mut x: i64 = 0;
+    let mut i: i64 = 0;
+    while i < 2 {
+        let mut j: i64 = 0;
+        while j < 2 {
+            if j == 1 {
+                x = x + 1;
+            } else {
+                x = x + 2;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return x;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_nested_source)
+    ssa_nested_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_nested_path],
+                         capture_output=True, text=True, timeout=10)
+    phi_lines = [line for line in res.stdout.splitlines()
+                 if " = phi @x." in line]
+    complete_phis = [line for line in phi_lines
+                     if "undef" not in line and len(re.findall(r"\\[bb\\d+:%v\\d+\\]", line)) >= 2]
+    if res.returncode == 0 and len(phi_lines) >= 2 and complete_phis:
+        ok("ssa_nested_loop_places_iterated_frontier_phis")
+    else:
+        fail("ssa_nested_loop_places_iterated_frontier_phis",
+             f"rc={res.returncode} phis={phi_lines!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_nested_path)
+
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
