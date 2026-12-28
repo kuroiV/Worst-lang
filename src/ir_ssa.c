@@ -405,7 +405,7 @@ static void add_pred(IrBlock *bb, int from) {
 static int dom_intersect(const IrFunc *fn, int b1, int b2) {
     int f1 = b1, f2 = b2;
     int guard = 0;
-    while (f1 != f2 && guard++ < 1024) {
+    while (f1 != f2 && guard++ < (int)(fn->block_count * 2 + 1)) {
         while (f1 > f2) {
             if (f1 < 0 || fn->blocks[f1].idom < 0) return 0;
             f1 = fn->blocks[f1].idom;
@@ -467,8 +467,8 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     /* 2. Compute immediate dominators (iterative dataflow) */
     fn->blocks[0].idom = 0;
     int changed = 1;
-    int iters = 0;
-    while (changed && iters++ < nb * nb + 1) {
+    long long iters = 0;
+    while (changed && iters++ < (long long)nb * (long long)nb + 1) {
         changed = 0;
         for (int b = 1; b < nb; b++) {
             IrBlock *bb = &fn->blocks[b];
