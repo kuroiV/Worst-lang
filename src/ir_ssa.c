@@ -1853,8 +1853,10 @@ static char *ir_codegen_c_body(const FnDecl *decl) {
                         fprintf(out, "    v[%d] = %s;\n", in->dst, in->sym);
                         break;
                     case IR_CONST:
-                        fprintf(out, "    v[%d] = (int64_t)UINT64_C(0x%016llx);\n",
-                                in->dst, (unsigned long long)in->imm);
+                        if (in->imm == LLONG_MIN)
+                            fprintf(out, "    v[%d] = INT64_MIN;\n", in->dst);
+                        else
+                            fprintf(out, "    v[%d] = %lldLL;\n", in->dst, in->imm);
                         break;
                     case IR_COPY:
                         fprintf(out, "    v[%d] = v[%d];\n", in->dst, in->a);
