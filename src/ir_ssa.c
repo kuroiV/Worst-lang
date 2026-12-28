@@ -28,7 +28,7 @@ typedef struct {
     TokenKind tok; /* operator for BINOP/UNOP */
     const char *sym;
     int arg_count;
-    int args[16];
+    int *args;
     int ssa_ver;
 } IrInst;
 
@@ -37,10 +37,11 @@ typedef struct {
     IrInst *insts;
     size_t count;
     size_t cap;
-    int preds[16];
+    int *preds;
     int pred_count;
+    int pred_cap;
     int idom;
-    unsigned char df[64];
+    unsigned char *df;
 } IrBlock;
 
 typedef struct {
@@ -94,6 +95,7 @@ static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm
     in->tok = tok;
     in->sym = sym;
     in->arg_count = 0;
+    in->args = NULL;
     return in;
 }
 
@@ -150,8 +152,11 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
                                            ? e->u.call.callee->u.ident.name
                                            : "<fn>");
             IrInst *in = emit_ir(fn, IR_CALL, d, -1, -1, 0, TOK_EOF, cname);
-            in->arg_count = (int)e->u.call.arg_count;
-            for (int i = 0; i < ac; i++) in->args[i] = arg_regs[i];
+            in->arg_count = ac;
+            if (ac > 0) {
+                in->args = xmalloc((size_t)ac * sizeof(int));
+                for (int i = 0; i < ac; i++) in->args[i] = arg_regs[i];
+            }
             return d;
         }
         case EXPR_CAST: {
@@ -361,7 +366,7 @@ static void ir_pass_dce(IrFunc *fn) {
                 if (in->a >= 0 && in->a < n) used[in->a] = 1;
                 if (in->op == IR_BINOP && in->b >= 0 && in->b < n) used[in->b] = 1;
             } else if (in->op == IR_CALL) {
-                int ac = in->arg_count < 8 ? in->arg_count : 8;
+                int ac = in->arg_count;
                 for (int k = 0; k < ac; k++) {
                     if (in->args[k] >= 0 && in->args[k] < n) used[in->args[k]] = 1;
                 }
@@ -386,10 +391,13 @@ static void ir_pass_dce(IrFunc *fn) {
 
 /* Build CFG predecessors, Cooper-Harvey-Kennedy immediate dominators, and dominance-frontier phi nodes */
 static void add_pred(IrBlock *bb, int from) {
-    for (int i = 0; i < bb->pred_count; i++) {
+    for (int i = 0; i < bb->pred_count; i++)
         if (bb->preds[i] == from) return;
+    if (bb->pred_count == bb->pred_cap) {
+        bb->pred_cap = bb->pred_cap ? bb->pred_cap * 2 : 4;
+        bb->preds = xrealloc(bb->preds, (size_t)bb->pred_cap * sizeof(int));
     }
-    if (bb->pred_count < 16) bb->preds[bb->pred_count++] = from;
+    bb->preds[bb->pred_count++] = from;
 }
 
 static int dom_intersect(const IrFunc *fn, int b1, int b2) {
@@ -429,7 +437,10 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
     in->b = -1;
     in->sym = sym;
     in->arg_count = bb->pred_count;
-    for (int p = 0; p < 16; p++) in->args[p] = -1;
+    if (in->arg_count > 0) {
+        in->args = xmalloc((size_t)in->arg_count * sizeof(int));
+        for (int p = 0; p < in->arg_count; p++) in->args[p] = -1;
+    }
     fn->phis_inserted++;
 }
 
@@ -482,8 +493,11 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
         }
     }
 
-    /* 3. Compute dominance frontiers (up to 64 blocks) */
-    int cap_nb = nb < 64 ? nb : 64;
+    /* 3. Allocate full-size dominance-frontier rows. */
+    int cap_nb = nb;
+    for (int b = 0; b < nb; b++) {
+        fn->blocks[b].df = xcalloc((size_t)nb, 1);
+    }
     for (int b = 0; b < cap_nb; b++) {
         IrBlock *bb = &fn->blocks[b];
         if (bb->pred_count >= 2) {
@@ -627,7 +641,7 @@ static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
         int pred_index = -1;
         for (int p = 0; p < succ->pred_count; p++)
             if (succ->preds[p] == bb_id) { pred_index = p; break; }
-        if (pred_index < 0 || pred_index >= 16) continue;
+        if (pred_index < 0) continue;
         for (size_t ii = 0; ii < succ->count; ii++) {
             IrInst *phi = &succ->insts[ii];
             if (phi->op != IR_PHI) continue;
@@ -707,7 +721,7 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
                     if (pos > end[in->b]) end[in->b] = pos;
                 }
             } else if (in->op == IR_CALL) {
-                int ac = in->arg_count < 8 ? in->arg_count : 8;
+                int ac = in->arg_count;
                 for (int k = 0; k < ac; k++) {
                     int r = in->args[k];
                     if (r >= 0 && r < nv) {
@@ -848,6 +862,8 @@ static void ir_pass_licm(IrFunc *fn) {
             preheader->insts[ins_pos] = *in;
             preheader->count++;
             ins_pos++;
+            in->args = NULL; /* ownership moved with the instruction */
+            in->arg_count = 0;
             in->op = IR_NOP;
             fn->licm_hoisted++;
         }
@@ -928,7 +944,7 @@ static void ir_print_func(const IrFunc *fn) {
                 case IR_CALL:
                     printf("    %%v%d = call @%s(", in->dst, in->sym ? in->sym : "?");
                     {
-                        int ac = in->arg_count < 8 ? in->arg_count : 8;
+                        int ac = in->arg_count;
                         for (int k = 0; k < ac; k++) {
                             if (k > 0) printf(", ");
                             printf("%%v%d", in->args[k]);
@@ -948,7 +964,7 @@ static void ir_print_func(const IrFunc *fn) {
                     break;
                 case IR_PHI:
                     printf("    %%v%d = phi @%s.%d (", in->dst, in->sym ? in->sym : "?", in->ssa_ver);
-                    for (int k = 0; k < in->arg_count && k < bb->pred_count && k < 16; k++) {
+                    for (int k = 0; k < in->arg_count && k < bb->pred_count; k++) {
                         if (k) printf(", ");
                         if (in->args[k] >= 0) printf("[bb%d:%%v%d]", bb->preds[k], in->args[k]);
                         else printf("[bb%d:undef]", bb->preds[k]);
@@ -988,7 +1004,13 @@ void ir_dump_program(const Program *prog) {
         ir_pass_graph_color_regalloc(&fn);
         ir_print_func(&fn);
         free(fn.vreg_color);
-        for (size_t bi = 0; bi < fn.block_count; bi++) free(fn.blocks[bi].insts);
+        for (size_t bi = 0; bi < fn.block_count; bi++) {
+            for (size_t ii = 0; ii < fn.blocks[bi].count; ii++)
+                free(fn.blocks[bi].insts[ii].args);
+            free(fn.blocks[bi].df);
+            free(fn.blocks[bi].preds);
+            free(fn.blocks[bi].insts);
+        }
         free(fn.blocks);
     }
 }
