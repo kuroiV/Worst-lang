@@ -58,7 +58,7 @@ Raw-pointer dereference and raw-pointer indexing require `unsafe`. That marks co
 
 The compiler has an x86-64 System V assembly backend and a C11 lowering backend. The C backend can use GCC or Clang as the downstream compiler. ARM64 and WASM code-generation work is present but remains experimental and target-dependent.
 
-The verified SSA pipeline now feeds both production backends for a conservative scalar subset (i64/bool values, direct calls to declared functions, branches, and loops). The x86-64 path uses the DSATUR allocation result with callee-saved registers and spill slots. Functions outside this supported subset safely fall back to the existing AST-based emitters; ARM64 and WASM remain experimental.
+The verified SSA pipeline now feeds both production backends for a conservative scalar subset (i64/bool values, direct calls to declared functions, branches, and loops). The x86-64 path uses the DSATUR allocation result with callee-saved registers and spill slots. Functions outside this supported subset safely fall back to the existing AST-based emitters; ARM64 and WASM remain experimental. Floating-point (`f32`/`f64`) functions also remain on the AST fallback until typed SSA values and floating-point register allocation are implemented; strict SSA-mode tests enforce this boundary.
 
 ---
 
