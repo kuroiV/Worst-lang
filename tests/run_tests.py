@@ -1112,5 +1112,85 @@ with tempfile.TemporaryDirectory() as td:
              f"x_stderr={getattr(x_build, 'stderr', None)!r} "
              f"x_run={getattr(x_run, 'returncode', None)}")
 
+
+print("\n=== 23. Generated SSA control-flow differential matrix ===")
+ssa_cases = [
+    (0, 0, 1), (1, 1, 2), (2, 4, 3), (3, 7, 1),
+    (4, 9, 4), (5, 3, 5), (6, 8, 2), (7, 6, 3),
+    (8, 2, 6), (9, 5, 4), (10, 10, 2), (11, 11, 5),
+]
+ssa_functions = []
+ssa_expected = 0
+for case_id, seed, factor in ssa_cases:
+    n = (case_id % 7) + 3
+    acc = seed
+    for i in range(n):
+        if (i + seed) % 3 == 0:
+            acc += i * factor
+        else:
+            acc -= i
+    ssa_expected += acc
+    ssa_functions.append(f"""
+fn calc_{case_id}(n: i64) -> i64 {{
+    let mut acc: i64 = {seed};
+    for i in 0..n {{
+        if (i + {seed}) % 3 == 0 {{
+            acc += i * {factor};
+        }} else {{
+            acc -= i;
+        }}
+    }}
+    return acc;
+}}
+""")
+ssa_main_calls = "\n".join(
+    f"    total += calc_{case_id}({(case_id % 7) + 3});"
+    for case_id, _, _ in ssa_cases
+)
+ssa_diff_source = "module main;\n" + "\n".join(ssa_functions) + f"""
+fn main() -> i64 {{
+    let mut total: i64 = 0;
+{ssa_main_calls}
+    if total == {ssa_expected} {{
+        return 0;
+    }}
+    return 1;
+}}
+"""
+with tempfile.TemporaryDirectory() as td:
+    src_path = os.path.join(td, "ssa_differential.wr")
+    c_bin = os.path.join(td, "ssa_differential_c")
+    x_bin = os.path.join(td, "ssa_differential_x86")
+    with open(src_path, "w") as sf:
+        sf.write(ssa_diff_source)
+    c_env = os.environ.copy()
+    c_env["WORST_SSA_C_REQUIRED"] = "1"
+    c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
+                             capture_output=True, text=True, timeout=30, env=c_env)
+    c_run = (subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
+             if c_build.returncode == 0 else None)
+    is_x86_host = os.uname().machine.lower() in ("x86_64", "amd64")
+    x_build = x_run = None
+    if is_x86_host:
+        x_env = os.environ.copy()
+        x_env["WORST_SSA_X86_REQUIRED"] = "1"
+        x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x_bin],
+                                 capture_output=True, text=True, timeout=30, env=x_env)
+        x_run = (subprocess.run([x_bin], capture_output=True, text=True, timeout=10)
+                 if x_build.returncode == 0 else None)
+    passed_diff = (c_run is not None and c_run.returncode == 0 and
+                   (not is_x86_host or (x_run is not None and x_run.returncode == 0)))
+    if passed_diff:
+        ok("generated_ssa_control_flow_matches_reference_on_c_and_x86_64")
+    else:
+        fail("generated_ssa_control_flow_matches_reference_on_c_and_x86_64",
+             f"expected={ssa_expected} c_build={c_build.returncode} "
+             f"c_stdout={c_build.stdout!r} c_stderr={c_build.stderr!r} "
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"x_build={getattr(x_build, 'returncode', None)} "
+             f"x_stdout={getattr(x_build, 'stdout', None)!r} "
+             f"x_stderr={getattr(x_build, 'stderr', None)!r} "
+             f"x_run={getattr(x_run, 'returncode', None)}")
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
