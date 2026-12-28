@@ -723,7 +723,7 @@ bool codegen_c(const Program *prog, const char *out_c_path) {
             }
             fputs(")\n", f);
         }
-        char *ssa_body = ir_codegen_c_body(fn);
+        char *ssa_body = ir_codegen_c_body(prog, fn);
         if (ssa_body) {
             fputs(ssa_body, f);
             free(ssa_body);
