@@ -74,9 +74,11 @@ static int new_bb(IrFunc *fn) {
     bb->insts = NULL;
     bb->count = 0;
     bb->cap = 0;
+    bb->preds = NULL;
     bb->pred_count = 0;
+    bb->pred_cap = 0;
     bb->idom = -1;
-    memset(bb->df, 0, sizeof(bb->df));
+    bb->df = NULL;
     return id;
 }
 
