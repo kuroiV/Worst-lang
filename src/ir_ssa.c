@@ -1559,7 +1559,20 @@ static int ir_c_valid_ident(const char *name) {
     return 1;
 }
 
-static int ir_c_supported_expr(const Expr *expr) {
+static int ir_c_has_declared_call(const Program *prog, const Expr *expr) {
+    const char *name = expr->u.call.resolved_name
+                           ? expr->u.call.resolved_name
+                           : expr->u.call.callee->u.ident.name;
+    if (!ir_c_valid_ident(name)) return 0;
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *candidate = &prog->fns[i];
+        if (!candidate->impl_type && strcmp(candidate->name, name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int ir_c_supported_expr(const Program *prog, const Expr *expr) {
     if (!expr) return 1;
     switch (expr->kind) {
         case EXPR_INT:
@@ -1573,11 +1586,11 @@ static int ir_c_supported_expr(const Expr *expr) {
                  expr->u.unary.op != TOK_BANG &&
                  expr->u.unary.op != TOK_TILDE))
                 return 0;
-            return ir_c_supported_expr(expr->u.unary.rhs);
+            return ir_c_supported_expr(prog, expr->u.unary.rhs);
         case EXPR_BINARY:
             if (!ir_c_scalar_type(expr->type) ||
-                !ir_c_supported_expr(expr->u.binary.lhs) ||
-                !ir_c_supported_expr(expr->u.binary.rhs))
+                !ir_c_supported_expr(prog, expr->u.binary.lhs) ||
+                !ir_c_supported_expr(prog, expr->u.binary.rhs))
                 return 0;
             switch (expr->u.binary.op) {
                 case TOK_PLUS: case TOK_MINUS: case TOK_STAR:
@@ -1592,23 +1605,24 @@ static int ir_c_supported_expr(const Expr *expr) {
         case EXPR_CALL:
             if (!ir_c_scalar_type(expr->type) ||
                 !expr->u.call.callee ||
-                expr->u.call.callee->kind != EXPR_IDENT)
+                expr->u.call.callee->kind != EXPR_IDENT ||
+                !ir_c_has_declared_call(prog, expr))
                 return 0;
             if (expr->u.call.resolved_name &&
                 !ir_c_valid_ident(expr->u.call.resolved_name))
                 return 0;
             for (size_t i = 0; i < expr->u.call.arg_count; i++)
-                if (!ir_c_supported_expr(expr->u.call.args[i])) return 0;
+                if (!ir_c_supported_expr(prog, expr->u.call.args[i])) return 0;
             return 1;
         case EXPR_CAST:
             return expr->u.cast.expr && ir_c_scalar_type(expr->type) &&
                    type_equals(expr->type, expr->u.cast.expr->type) &&
-                   ir_c_supported_expr(expr->u.cast.expr);
+                   ir_c_supported_expr(prog, expr->u.cast.expr);
         case EXPR_ASSIGN:
             if (!expr->u.assign.lhs ||
                 expr->u.assign.lhs->kind != EXPR_IDENT ||
                 !ir_c_scalar_type(expr->type) ||
-                !ir_c_supported_expr(expr->u.assign.rhs))
+                !ir_c_supported_expr(prog, expr->u.assign.rhs))
                 return 0;
             return expr->u.assign.op == TOK_EQ ||
                    expr->u.assign.op == TOK_PLUSEQ ||
@@ -1620,40 +1634,40 @@ static int ir_c_supported_expr(const Expr *expr) {
     }
 }
 
-static int ir_c_supported_stmt(const Stmt *stmt, const Type *return_type) {
+static int ir_c_supported_stmt(const Program *prog, const Stmt *stmt, const Type *return_type) {
     if (!stmt) return 1;
     switch (stmt->kind) {
         case STMT_BLOCK:
             for (size_t i = 0; i < stmt->u.block.count; i++)
-                if (!ir_c_supported_stmt(stmt->u.block.stmts[i], return_type))
+                if (!ir_c_supported_stmt(prog, stmt->u.block.stmts[i], return_type))
                     return 0;
             return 1;
         case STMT_LET:
             return ir_c_scalar_type(stmt->u.let.resolved_type) &&
-                   ir_c_supported_expr(stmt->u.let.init);
+                   ir_c_supported_expr(prog, stmt->u.let.init);
         case STMT_EXPR:
-            return ir_c_supported_expr(stmt->u.expr.expr);
+            return ir_c_supported_expr(prog, stmt->u.expr.expr);
         case STMT_RETURN:
             if (!stmt->u.ret.expr) return return_type && return_type->kind == TY_VOID;
             return ir_c_scalar_type(return_type) &&
-                   ir_c_supported_expr(stmt->u.ret.expr);
+                   ir_c_supported_expr(prog, stmt->u.ret.expr);
         case STMT_IF:
-            return ir_c_supported_expr(stmt->u.ifs.cond) &&
-                   ir_c_supported_stmt(stmt->u.ifs.then_br, return_type) &&
-                   ir_c_supported_stmt(stmt->u.ifs.else_br, return_type);
+            return ir_c_supported_expr(prog, stmt->u.ifs.cond) &&
+                   ir_c_supported_stmt(prog, stmt->u.ifs.then_br, return_type) &&
+                   ir_c_supported_stmt(prog, stmt->u.ifs.else_br, return_type);
         case STMT_WHILE:
-            return ir_c_supported_expr(stmt->u.whiles.cond) &&
-                   ir_c_supported_stmt(stmt->u.whiles.body, return_type);
+            return ir_c_supported_expr(prog, stmt->u.whiles.cond) &&
+                   ir_c_supported_stmt(prog, stmt->u.whiles.body, return_type);
         case STMT_FOR:
             return stmt->u.fors.lo && stmt->u.fors.hi &&
                    stmt->u.fors.lo->type && stmt->u.fors.hi->type &&
                    stmt->u.fors.lo->type->kind == TY_I64 &&
                    stmt->u.fors.hi->type->kind == TY_I64 &&
-                   ir_c_supported_expr(stmt->u.fors.lo) &&
-                   ir_c_supported_expr(stmt->u.fors.hi) &&
-                   ir_c_supported_stmt(stmt->u.fors.body, return_type);
+                   ir_c_supported_expr(prog, stmt->u.fors.lo) &&
+                   ir_c_supported_expr(prog, stmt->u.fors.hi) &&
+                   ir_c_supported_stmt(prog, stmt->u.fors.body, return_type);
         case STMT_UNSAFE:
-            return ir_c_supported_stmt(stmt->u.unsafe_blk.body, return_type);
+            return ir_c_supported_stmt(prog, stmt->u.unsafe_blk.body, return_type);
         default:
             return 0;
     }
@@ -1700,7 +1714,7 @@ static int ir_c_collect_names(const Stmt *stmt, char ***names,
     }
 }
 
-static int ir_c_function_supported(const FnDecl *decl) {
+static int ir_c_function_supported(const Program *prog, const FnDecl *decl) {
     if (!decl || !decl->body || decl->is_extern || decl->impl_type)
         return 0;
     if ((!ir_c_scalar_type(decl->ret_type)) &&
@@ -1708,7 +1722,7 @@ static int ir_c_function_supported(const FnDecl *decl) {
         return 0;
     for (size_t p = 0; p < decl->param_count; p++)
         if (!ir_c_scalar_type(decl->params[p].resolved_type)) return 0;
-    if (!ir_c_supported_stmt(decl->body, decl->ret_type)) return 0;
+    if (!ir_c_supported_stmt(prog, decl->body, decl->ret_type)) return 0;
 
     char **names = NULL;
     size_t count = 0, capacity = 0;
@@ -1768,8 +1782,8 @@ static void ir_c_emit_phi_edge(FILE *out, const IrFunc *fn,
     }
 }
 
-char *ir_codegen_c_body(const FnDecl *decl) {
-    if (!ir_c_function_supported(decl)) return NULL;
+char *ir_codegen_c_body(const Program *prog, const FnDecl *decl) {
+    if (!ir_c_function_supported(prog, decl)) return NULL;
 
     IrFunc fn;
     memset(&fn, 0, sizeof(fn));
