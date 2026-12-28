@@ -1348,7 +1348,7 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                 ok = 0;
             if (in->op == IR_PHI &&
                 (in->arg_count != bb->pred_count ||
-                 (in->arg_count > 0 && !in->args)))
+                 (in->arg_count > 0 && (!in->args || !bb->preds))))
                 ok = 0;
 
             /* Reject missing or out-of-range operands before dominance checks. */
@@ -1367,12 +1367,16 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                     if (in->a < -1 || in->a >= nv) ok = 0;
                     break;
                 case IR_CALL:
-                    for (int k = 0; k < in->arg_count; k++)
-                        if (in->args[k] < 0 || in->args[k] >= nv) ok = 0;
+                    if (in->arg_count > 0 && in->args) {
+                        for (int k = 0; k < in->arg_count; k++)
+                            if (in->args[k] < 0 || in->args[k] >= nv) ok = 0;
+                    }
                     break;
                 case IR_PHI:
-                    for (int k = 0; k < in->arg_count; k++)
-                        if (in->args[k] < -1 || in->args[k] >= nv) ok = 0;
+                    if (in->arg_count > 0 && in->args) {
+                        for (int k = 0; k < in->arg_count; k++)
+                            if (in->args[k] < -1 || in->args[k] >= nv) ok = 0;
+                    }
                     break;
                 default:
                     break;
@@ -1383,6 +1387,7 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
     /* Every stored predecessor must correspond to one real terminator edge. */
     for (int bi = 0; bi < nb; bi++) {
         const IrBlock *bb = &fn->blocks[bi];
+        if (bb->pred_count > 0 && !bb->preds) continue;
         for (int p = 0; p < bb->pred_count; p++) {
             int pred = bb->preds[p];
             if (pred < 0 || pred >= nb) { ok = 0; continue; }
@@ -1432,14 +1437,18 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                 uses[use_count++] = in->a;
                 uses[use_count++] = in->b;
             } else if (in->op == IR_CALL) {
-                for (int k = 0; k < in->arg_count; k++) {
-                    int reg = in->args[k];
-                    if (reg < 0 || reg >= nv || def_block[reg] < 0) {
-                        ok = 0;
-                    } else if (def_block[reg] == bi) {
-                        if (def_pos[reg] >= (int)ii) ok = 0;
-                    } else if (!ir_block_dominated_by(fn, bi, def_block[reg])) {
-                        ok = 0;
+                if (in->arg_count > 0 && !in->args) {
+                    ok = 0;
+                } else {
+                    for (int k = 0; k < in->arg_count; k++) {
+                        int reg = in->args[k];
+                        if (reg < 0 || reg >= nv || def_block[reg] < 0) {
+                            ok = 0;
+                        } else if (def_block[reg] == bi) {
+                            if (def_pos[reg] >= (int)ii) ok = 0;
+                        } else if (!ir_block_dominated_by(fn, bi, def_block[reg])) {
+                            ok = 0;
+                        }
                     }
                 }
             }
@@ -1465,6 +1474,11 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
         for (size_t ii = 0; ii < bb->count; ii++) {
             const IrInst *phi = &bb->insts[ii];
             if (phi->op != IR_PHI) continue;
+            if (phi->arg_count < 0 || phi->arg_count != bb->pred_count ||
+                (phi->arg_count > 0 && (!phi->args || !bb->preds))) {
+                ok = 0;
+                continue;
+            }
             for (int p = 0; p < phi->arg_count; p++) {
                 int reg = phi->args[p];
                 if (reg == -1) continue; /* Explicit undef input. */
