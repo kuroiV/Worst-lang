@@ -133,7 +133,7 @@ make clean
 make CC=clang
 ```
 
-## Compiler workflow
+## Product roadmap\n\nThe prioritized engineering direction is documented in [docs/ROADMAP_PRODUCT.md](docs/ROADMAP_PRODUCT.md). It prioritizes compiler correctness, memory safety, developer tooling, verification, portability, and a dependable package ecosystem; optional GPU/UI/self-hosting work is deliberately deferred until the core is trustworthy.\n\n## Compiler workflow
 
 At a high level, a source file moves through these stages:
 
