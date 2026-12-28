@@ -1021,5 +1021,19 @@ try:
 finally:
     os.unlink(ssa_return_path)
 
+
+
+print("\n=== 21. Full arithmetic fixture lowers loops and short-circuit logic ===")
+res = subprocess.run([WORST, "ir", "tests/pass/01_hello_arith.wr"],
+                     capture_output=True, text=True, timeout=15)
+fn_headers = [line for line in res.stdout.splitlines() if line.startswith("fn @")]
+if (res.returncode == 0 and fn_headers and
+        all("verify=ok" in line and "alloc=ok" in line for line in fn_headers) and
+        " = phi @?" in res.stdout and " = fconst 0x" in res.stdout):
+    ok("ir_arithmetic_fixture_has_verified_loop_and_short_circuit_ssa")
+else:
+    fail("ir_arithmetic_fixture_has_verified_loop_and_short_circuit_ssa",
+         f"rc={res.returncode} headers={fn_headers!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
