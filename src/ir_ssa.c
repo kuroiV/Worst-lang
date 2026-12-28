@@ -1328,7 +1328,8 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
 
     int nv = fn->next_vreg;
     int nb = (int)fn->block_count;
-    if (fn->blocks[0].idom != 0) return 0;
+    if ((size_t)nv > SIZE_MAX / sizeof(int) || fn->blocks[0].idom != 0)
+        return 0;
 
     int *def_block = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
     int *def_pos = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
@@ -1358,6 +1359,12 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                     (in->b < 0 || in->b >= nb || in->imm < 0 || in->imm >= nb))
                     ok = 0;
             }
+            if (in->dst < -1) ok = 0;
+            if ((in->op == IR_CONST || in->op == IR_PARAM ||
+                 in->op == IR_COPY || in->op == IR_BINOP ||
+                 in->op == IR_UNOP || in->op == IR_LOAD_VAR ||
+                 in->op == IR_PHI) && in->dst < 0)
+                ok = 0;
             if (in->dst >= 0) {
                 if (in->dst >= nv || def_block[in->dst] >= 0) {
                     ok = 0;
