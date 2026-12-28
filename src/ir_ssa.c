@@ -1957,30 +1957,68 @@ char *ir_codegen_c_body(const Program *prog, const FnDecl *decl) {
     return body;
 }
 
-static int ir_x86_slot_offset(int reg) {
-    return (reg + 1) * 8;
+static const char *ir_x86_callee_regs[5] = {
+    "rbx", "r12", "r13", "r14", "r15"
+};
+
+static int ir_x86_spill_offset(int save_count, int reg) {
+    return (save_count + reg + 1) * 8;
 }
 
-static int ir_x86_tmp_offset(int nv, int reg) {
-    return (nv + reg + 1) * 8;
+static int ir_x86_tmp_offset(int save_count, int nv, int reg) {
+    return (save_count + nv + reg + 1) * 8;
 }
 
-static void ir_x86_emit_phi_edge(FILE *out, const IrFunc *fn,
-                                 int nv, int pred, int succ) {
+static int ir_x86_emit_load_to(FILE *out, const IrFunc *fn, int reg,
+                               int save_count, const char *target) {
+    if (reg < 0 || reg >= fn->next_vreg || !fn->vreg_color) return 0;
+    int color = fn->vreg_color[reg];
+    if (color >= 0 && color < 5) {
+        fprintf(out, "    mov %s, %s\n", target, ir_x86_callee_regs[color]);
+        return 1;
+    }
+    if (color == -2) {
+        fprintf(out, "    mov %s, QWORD PTR [rbp - %d]\n",
+                target, ir_x86_spill_offset(save_count, reg));
+        return 1;
+    }
+    return 0;
+}
+
+static int ir_x86_emit_store_rax(FILE *out, const IrFunc *fn, int reg,
+                                 int save_count) {
+    if (reg < 0 || reg >= fn->next_vreg || !fn->vreg_color) return 0;
+    int color = fn->vreg_color[reg];
+    if (color >= 0 && color < 5) {
+        fprintf(out, "    mov %s, rax\n", ir_x86_callee_regs[color]);
+        return 1;
+    }
+    if (color == -2) {
+        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                ir_x86_spill_offset(save_count, reg));
+        return 1;
+    }
+    return color == -1; /* A dead result needs no storage. */
+}
+
+static int ir_x86_emit_phi_edge(FILE *out, const IrFunc *fn,
+                                int nv, int save_count, int pred, int succ) {
     const IrBlock *to = &fn->blocks[succ];
     int pred_index = -1;
     for (int p = 0; p < to->pred_count; p++)
         if (to->preds[p] == pred) { pred_index = p; break; }
-    if (pred_index < 0) return;
+    if (pred_index < 0) return 0;
 
     for (size_t ii = 0; ii < to->count; ii++) {
         const IrInst *phi = &to->insts[ii];
-        if (phi->op != IR_PHI) continue;
+        if (phi->op != IR_PHI || phi->dst < 0 ||
+            phi->dst >= fn->next_vreg || !fn->vreg_color)
+            continue;
+        if (fn->vreg_color[phi->dst] == -1) continue;
         int arg = pred_index < phi->arg_count ? phi->args[pred_index] : -1;
-        int tmp_off = ir_x86_tmp_offset(nv, phi->dst);
+        int tmp_off = ir_x86_tmp_offset(save_count, nv, phi->dst);
         if (arg >= 0) {
-            fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                    ir_x86_slot_offset(arg));
+            if (!ir_x86_emit_load_to(out, fn, arg, save_count, "rax")) return 0;
             fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n", tmp_off);
         } else {
             fprintf(out, "    mov QWORD PTR [rbp - %d], 0\n", tmp_off);
@@ -1988,12 +2026,22 @@ static void ir_x86_emit_phi_edge(FILE *out, const IrFunc *fn,
     }
     for (size_t ii = 0; ii < to->count; ii++) {
         const IrInst *phi = &to->insts[ii];
-        if (phi->op != IR_PHI) continue;
-        int tmp_off = ir_x86_tmp_offset(nv, phi->dst);
+        if (phi->op != IR_PHI || phi->dst < 0 ||
+            phi->dst >= fn->next_vreg || !fn->vreg_color ||
+            fn->vreg_color[phi->dst] == -1)
+            continue;
+        int tmp_off = ir_x86_tmp_offset(save_count, nv, phi->dst);
         fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n", tmp_off);
-        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                ir_x86_slot_offset(phi->dst));
+        if (!ir_x86_emit_store_rax(out, fn, phi->dst, save_count)) return 0;
     }
+    return 1;
+}
+
+static void ir_x86_emit_epilogue(FILE *out, int save_count) {
+    for (int c = 0; c < save_count && c < 5; c++)
+        fprintf(out, "    mov %s, QWORD PTR [rbp - %d]\n",
+                ir_x86_callee_regs[c], (c + 1) * 8);
+    fputs("    mov rsp, rbp\n    pop rbp\n    ret\n", out);
 }
 
 char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
