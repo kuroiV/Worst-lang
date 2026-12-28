@@ -505,7 +505,7 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path);
 char *format_source(const char *filename, const char *src);
 int lint_program(const Program *prog);
 int ir_dump_program(const Program *prog);
-char *ir_codegen_c_body(const FnDecl *fn);
+char *ir_codegen_c_body(const Program *prog, const FnDecl *fn);
 
 /* Utility */
 char *xstrdup(const char *s);
