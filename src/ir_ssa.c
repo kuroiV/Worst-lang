@@ -1768,7 +1768,7 @@ static void ir_c_emit_phi_edge(FILE *out, const IrFunc *fn,
     }
 }
 
-static char *ir_codegen_c_body(const FnDecl *decl) {
+char *ir_codegen_c_body(const FnDecl *decl) {
     if (!ir_c_function_supported(decl)) return NULL;
 
     IrFunc fn;
