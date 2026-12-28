@@ -364,7 +364,7 @@ for case_name, case_source, expected_message in overflow_cases:
     finally:
         os.unlink(case_path)
 
-print("\\n=== 6d. Runtime POSIX socket failure handling ===")
+print("\n=== 6d. Runtime POSIX socket failure handling ===")
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 runtime_test_src = os.path.join(os.path.dirname(__file__), "runtime_net_sigpipe.c")
 runtime_test_bin = os.path.join(tempfile.gettempdir(), "worst_runtime_net_sigpipe_test")
@@ -507,7 +507,7 @@ for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
     else:
         fail(f"cli {' '.join(args[:2])}", res.stderr)
 
-print("\\n=== 8a. Experimental Backend Codegen Semantics ===")
+print("\n=== 8a. Experimental Backend Codegen Semantics ===")
 backend_fixture = "tests/pass/48_backend_integer_semantics.wr"
 for backend, suffix, expected in [
     ("wasm", "wat", ["i64.div_u", "i64.rem_u", "i64.shr_u", "i64.lt_u",
@@ -534,7 +534,7 @@ for backend, suffix, expected in [
             os.unlink(output)
 
 
-print("\\n=== 8b. Indentation Syntax Tooling Integration ===")
+print("\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
 for args, marker in [
     (["check", indent_fixture], None),
@@ -760,7 +760,7 @@ for label, expression, expected_op in overflow_ir_cases:
         os.unlink(ir_path)
 
 
-print("\\n=== 13. Nested-loop LICM preheader regression ===")
+print("\n=== 13. Nested-loop LICM preheader regression ===")
 nested_loop_source = """module main;
 fn main() -> i64 {
     let mut i: i64 = 0;
@@ -799,7 +799,7 @@ try:
 finally:
     os.unlink(nested_loop_path)
 
-print("\\n=== 14. SSA diamond PHI incoming-value regression ===")
+print("\n=== 14. SSA diamond PHI incoming-value regression ===")
 ssa_diamond_source = """module main;
 fn main() -> i64 {
     let mut value: i64 = 1;
@@ -857,7 +857,7 @@ finally:
     os.unlink(ssa_loop_path)
 
 
-print("\\n=== 16. SSA nested-loop iterated-frontier regression ===")
+print("\n=== 16. SSA nested-loop iterated-frontier regression ===")
 ssa_nested_source = """module main;
 fn main() -> i64 {
     let mut x: i64 = 0;
@@ -896,11 +896,11 @@ finally:
     os.unlink(ssa_nested_path)
 
 
-print("\\n=== 17. SSA CFG larger than 64 blocks ===")
-ssa_large_source = "module main;\\nfn main() -> i64 {\\n    let mut x: i64 = 0;\\n"
+print("\n=== 17. SSA CFG larger than 64 blocks ===")
+ssa_large_source = "module main;\nfn main() -> i64 {\n    let mut x: i64 = 0;\n"
 for _ in range(70):
-    ssa_large_source += "    if 1 == 1 { x = x + 1; }\\n"
-ssa_large_source += "    return x;\\n}\\n"
+    ssa_large_source += "    if 1 == 1 { x = x + 1; }\n"
+ssa_large_source += "    return x;\n}\n"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
     tf.write(ssa_large_source)
     ssa_large_path = tf.name
@@ -908,8 +908,8 @@ try:
     res = subprocess.run([WORST, "ir", ssa_large_path],
                          capture_output=True, text=True, timeout=15)
     header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
-    block_match = re.search(r"blocks=(\\d+)", header)
-    phi_match = re.search(r"phis=(\\d+)", header)
+    block_match = re.search(r"blocks=(\d+)", header)
+    phi_match = re.search(r"phis=(\d+)", header)
     block_count = int(block_match.group(1)) if block_match else 0
     phi_count = int(phi_match.group(1)) if phi_match else 0
     phi_lines = [line for line in res.stdout.splitlines() if " = phi @x." in line]
