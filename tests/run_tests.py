@@ -887,7 +887,9 @@ try:
                  if " = phi @x." in line]
     complete_phis = [line for line in phi_lines
                      if "undef" not in line and len(re.findall(r"\[bb\d+:%v\d+\]", line)) >= 2]
-    if res.returncode == 0 and len(phi_lines) >= 2 and complete_phis:
+    if (res.returncode == 0 and res.stdout.splitlines() and
+            "verify=ok" in res.stdout.splitlines()[0] and
+            len(phi_lines) >= 2 and complete_phis):
         ok("ssa_nested_loop_places_iterated_frontier_phis")
     else:
         fail("ssa_nested_loop_places_iterated_frontier_phis",
@@ -913,7 +915,8 @@ try:
     block_count = int(block_match.group(1)) if block_match else 0
     phi_count = int(phi_match.group(1)) if phi_match else 0
     phi_lines = [line for line in res.stdout.splitlines() if " = phi @x." in line]
-    if (res.returncode == 0 and block_count > 64 and phi_count >= 70 and
+    if (res.returncode == 0 and "verify=ok" in header and
+            block_count > 64 and phi_count >= 70 and
             len(phi_lines) >= 70 and all("undef" not in line for line in phi_lines)):
         ok("ssa_cfg_over_64_blocks_and_dynamic_phi_operands")
     else:
@@ -942,7 +945,8 @@ try:
     phi_match = re.search(r"phis=(\d+)", header)
     phi_count = int(phi_match.group(1)) if phi_match else 0
     phi_lines = [line for line in res.stdout.splitlines() if " = phi @v" in line]
-    if (res.returncode == 0 and phi_count >= 70 and len(phi_lines) >= 70 and
+    if (res.returncode == 0 and "verify=ok" in header and
+            phi_count >= 70 and len(phi_lines) >= 70 and
             all("undef" not in line for line in phi_lines)):
         ok("ssa_more_than_64_distinct_variables")
     else:
