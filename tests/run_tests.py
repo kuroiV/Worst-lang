@@ -737,5 +737,27 @@ finally:
     if proc.poll() is None:
         proc.kill()
 
+print("\n=== 12. SSA Constant-Folding Overflow Safety ===")
+overflow_ir_cases = [
+    ("ir_add_signed_overflow", "9223372036854775807 + 1", "add"),
+    ("ir_sub_signed_overflow", "0 - 9223372036854775807 - 2", "sub"),
+    ("ir_mul_signed_overflow", "9223372036854775807 * 2", "mul"),
+    ("ir_div_min_by_negative_one", "(0 - 9223372036854775807 - 1) / (0 - 2 + 1)", "sdiv"),
+    ("ir_mod_min_by_negative_one", "(0 - 9223372036854775807 - 1) % (0 - 2 + 1)", "srem"),
+]
+for label, expression, expected_op in overflow_ir_cases:
+    source = f"module main; fn main() -> i64 {{ return {expression}; }}"
+    with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+        tf.write(source)
+        ir_path = tf.name
+    try:
+        res = subprocess.run([WORST, "ir", ir_path], capture_output=True, text=True, timeout=10)
+        if res.returncode == 0 and expected_op in res.stdout:
+            ok(label)
+        else:
+            fail(label, f"rc={res.returncode} expected IR op {expected_op!r}; stdout={res.stdout!r}; stderr={res.stderr!r}")
+    finally:
+        os.unlink(ir_path)
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)

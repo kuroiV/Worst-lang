@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 typedef enum {
     IR_CONST,
@@ -294,11 +295,17 @@ static void ir_pass_const_fold(IrFunc *fn) {
                     long long x = cval[in->a], y = cval[in->b], r = 0;
                     int ok = 1;
                     switch (in->tok) {
-                        case TOK_PLUS: r = x + y; break;
-                        case TOK_MINUS: r = x - y; break;
-                        case TOK_STAR: r = x * y; break;
-                        case TOK_SLASH: if (y != 0) r = x / y; else ok = 0; break;
-                        case TOK_PERCENT: if (y != 0) r = x % y; else ok = 0; break;
+                        case TOK_PLUS: ok = !__builtin_add_overflow(x, y, &r); break;
+                        case TOK_MINUS: ok = !__builtin_sub_overflow(x, y, &r); break;
+                        case TOK_STAR: ok = !__builtin_mul_overflow(x, y, &r); break;
+                        case TOK_SLASH:
+                            if (y == 0 || (x == LLONG_MIN && y == -1)) ok = 0;
+                            else r = x / y;
+                            break;
+                        case TOK_PERCENT:
+                            if (y == 0 || (x == LLONG_MIN && y == -1)) ok = 0;
+                            else r = x % y;
+                            break;
                         case TOK_AMP: r = x & y; break;
                         case TOK_PIPE: r = x | y; break;
                         case TOK_CARET: r = x ^ y; break;
