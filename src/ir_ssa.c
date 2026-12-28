@@ -62,6 +62,7 @@ typedef struct {
     int inline_sites;
     int is_inline_leaf;
     int verified;
+    int alloc_verified;
     int *vreg_color;
 } IrFunc;
 
@@ -1154,6 +1155,22 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     free(saturation_masks);
     free(colored);
 
+    fn->alloc_verified = 1;
+    int verified_spills = 0;
+    for (int i = 0; i < nv; i++) {
+        if (!ir_bit_test(active_bits, i)) continue;
+        int color = fn->vreg_color[i];
+        if (color == -2) verified_spills++;
+        else if (color < 0 || color >= 5) fn->alloc_verified = 0;
+        if (color >= 0) {
+            const uint64_t *edges = &interference[(size_t)i * words];
+            for (int j = i + 1; j < nv; j++)
+                if (ir_bit_test(edges, j) && fn->vreg_color[j] == color)
+                    fn->alloc_verified = 0;
+        }
+    }
+    if (verified_spills != spills) fn->alloc_verified = 0;
+
     fn->regs_used = max_color + 1;
     fn->spills = spills;
     free(live);
@@ -1311,8 +1328,8 @@ static void ir_print_func(const IrFunc *fn) {
             if (fn->blocks[bi].insts[ii].op != IR_NOP) live++;
         }
     }
-    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d verify=%s\\n",
-           fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills, fn->verified ? "ok" : "failed");
+    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d verify=%s alloc=%s\\n",
+           fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills, fn->verified ? "ok" : "failed", fn->alloc_verified ? "ok" : "failed");
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         const IrBlock *bb = &fn->blocks[bi];
         printf("  bb%d:  ; idom=bb%d preds=[", bb->id, bb->idom >= 0 ? bb->idom : 0);
