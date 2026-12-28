@@ -285,6 +285,8 @@ The most important design documents are deliberately candid about incomplete gua
 
 - [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
 
+- [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
+
 ## Contributing
 
 WORST is moving quickly. A useful compiler contribution should include a small reproducer, a regression test (including a negative test when relevant), and documentation for any changed language behavior. Run at least `make` and `make test` before opening a pull request; include the actual commands and outcomes in the report.
