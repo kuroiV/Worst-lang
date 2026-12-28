@@ -763,7 +763,7 @@ for label, expression, expected_op in overflow_ir_cases:
 print("\\n=== 13. Nested-loop LICM preheader regression ===")
 nested_loop_source = """module main;
 fn main() -> i64 {
-    let i: i64 = 0;
+    let mut i: i64 = 0;
     while i < 2 {
         while i < 1 {
             let inner: i64 = 9;
