@@ -267,9 +267,9 @@ tests/pass/   Executable conformance programs
 tests/fail/   Programs that must be rejected by semantic/lexer checks
 tools/        Experimental LSP and developer utilities
 benchmarks/   Benchmark inputs, harness, and recorded measurements
-docs/         Language guides, specs, releases, and engineering reports
-docs/releases/ Version changelogs and release notes
-docs/reports/  Historical audits and development reports
+docs/         Language guides, specifications, and engineering records
+  releases/    Version changelogs and release notes
+  reports/     Historical audits and development reports
 assets/       Project banner and artwork
 ```
 
@@ -285,7 +285,6 @@ The most important design documents are deliberately candid about incomplete gua
 
 - [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
 
-- [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
 
 ## Contributing
 
