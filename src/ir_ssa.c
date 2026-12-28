@@ -2073,6 +2073,10 @@ char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
     int save_count = fn.regs_used;
     int supported = fn.verified && fn.alloc_verified &&
                     save_count >= 0 && save_count <= 5;
+    const char *require_spill = getenv("WORST_SSA_X86_REQUIRE_SPILL");
+    if (require_spill && strcmp(require_spill, decl->name) == 0 &&
+        fn.spills == 0)
+        supported = 0;
     for (size_t bi = 0; bi < fn.block_count; bi++) {
         const IrBlock *bb = &fn.blocks[bi];
         if (bb->count == 0 ||
