@@ -499,17 +499,61 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
         }
     }
 
-    /* 4. Insert IR_PHI nodes at dominance frontiers of stored variables */
+    /* 4. Insert PHIs at the iterated dominance frontier of each variable.
+     * A newly inserted PHI is itself a definition and can force another PHI
+     * farther along the CFG; a one-pass frontier walk misses those cases. */
+    const char *symbols[64];
+    int symbol_count = 0;
     for (int b = 0; b < cap_nb; b++) {
         IrBlock *bb = &fn->blocks[b];
-        size_t orig_count = bb->count;
-        for (size_t ii = 0; ii < orig_count; ii++) {
+        for (size_t ii = 0; ii < bb->count; ii++) {
             IrInst *in = &bb->insts[ii];
-            if (in->op == IR_STORE_VAR && in->sym && strcmp(in->sym, "<mem>") != 0) {
-                for (int dfb = 0; dfb < cap_nb; dfb++) {
-                    if (bb->df[dfb] && fn->blocks[dfb].pred_count >= 2) {
-                        ir_prepend_phi(fn, dfb, in->sym);
-                    }
+            if (in->op != IR_STORE_VAR || !in->sym ||
+                strcmp(in->sym, "<mem>") == 0)
+                continue;
+            int found = 0;
+            for (int s = 0; s < symbol_count; s++)
+                if (strcmp(symbols[s], in->sym) == 0) { found = 1; break; }
+            if (!found && symbol_count < 64)
+                symbols[symbol_count++] = in->sym;
+        }
+    }
+
+    for (int s = 0; s < symbol_count; s++) {
+        unsigned char has_def[64] = {0};
+        unsigned char has_phi[64] = {0};
+        unsigned char queued[64] = {0};
+        int worklist[64];
+        int head = 0, tail = 0;
+
+        for (int b = 0; b < cap_nb; b++) {
+            IrBlock *bb = &fn->blocks[b];
+            for (size_t ii = 0; ii < bb->count; ii++) {
+                IrInst *in = &bb->insts[ii];
+                if (in->op == IR_STORE_VAR && in->sym &&
+                    strcmp(in->sym, symbols[s]) == 0) {
+                    has_def[b] = 1;
+                    break;
+                }
+            }
+            if (has_def[b]) {
+                worklist[tail++] = b;
+                queued[b] = 1;
+            }
+        }
+
+        while (head < tail) {
+            int x = worklist[head++];
+            for (int y = 0; y < cap_nb; y++) {
+                if (!fn->blocks[x].df[y] ||
+                    fn->blocks[y].pred_count < 2 || has_phi[y])
+                    continue;
+
+                ir_prepend_phi(fn, y, symbols[s]);
+                has_phi[y] = 1;
+                if (!has_def[y] && !queued[y]) {
+                    worklist[tail++] = y;
+                    queued[y] = 1;
                 }
             }
         }
