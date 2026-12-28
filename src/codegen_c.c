@@ -722,7 +722,13 @@ bool codegen_c(const Program *prog, const char *out_c_path) {
             }
             fputs(")\n", f);
         }
-        emit_c_stmt(&c, fn->body, 0);
+        char *ssa_body = ir_codegen_c_body(fn);
+        if (ssa_body) {
+            fputs(ssa_body, f);
+            free(ssa_body);
+        } else {
+            emit_c_stmt(&c, fn->body, 0);
+        }
         fputc('\n', f);
     }
     free_call_temps(&c);
