@@ -1089,28 +1089,64 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
 
     fn->vreg_color = xmalloc((size_t)nv * sizeof(int));
     for (int i = 0; i < nv; i++) fn->vreg_color[i] = -1;
+    int active_count = 0;
+    for (int i = 0; i < nv; i++)
+        if (ir_bit_test(active_bits, i)) active_count++;
+
+    unsigned char *colored = xcalloc((size_t)nv, 1);
     int max_color = -1;
     int spills = 0;
-    for (int i = 0; i < nv; i++) {
-        if (!ir_bit_test(active_bits, i)) continue;
+    for (int remaining = active_count; remaining > 0; remaining--) {
+        int best = -1;
+        int best_saturation = -1;
+        int best_degree = -1;
+
+        /* DSATUR ordering: color the most constrained value first. */
+        for (int i = 0; i < nv; i++) {
+            if (!ir_bit_test(active_bits, i) || colored[i]) continue;
+            const uint64_t *edges = &interference[(size_t)i * words];
+            unsigned char neighbor_colors = 0;
+            int degree = 0;
+            for (int j = 0; j < nv; j++) {
+                if (j == i || !ir_bit_test(active_bits, j) ||
+                    !ir_bit_test(edges, j)) continue;
+                if (!colored[j]) degree++;
+                else if (fn->vreg_color[j] >= 0 && fn->vreg_color[j] < 5)
+                    neighbor_colors |= (unsigned char)(1u << fn->vreg_color[j]);
+            }
+            int saturation = 0;
+            for (unsigned char mask = neighbor_colors; mask; mask &= (unsigned char)(mask - 1))
+                saturation++;
+            if (saturation > best_saturation ||
+                (saturation == best_saturation && degree > best_degree)) {
+                best = i;
+                best_saturation = saturation;
+                best_degree = degree;
+            }
+        }
+
+        if (best < 0) break;
         unsigned char used_colors[5] = {0, 0, 0, 0, 0};
-        const uint64_t *edges = &interference[(size_t)i * words];
-        for (int j = 0; j < i; j++) {
-            if (!ir_bit_test(edges, j)) continue;
+        const uint64_t *edges = &interference[(size_t)best * words];
+        for (int j = 0; j < nv; j++) {
+            if (j == best || !ir_bit_test(edges, j)) continue;
             int color = fn->vreg_color[j];
             if (color >= 0 && color < 5) used_colors[color] = 1;
         }
+
         int chosen = -1;
         for (int color = 0; color < 5; color++)
             if (!used_colors[color]) { chosen = color; break; }
         if (chosen >= 0) {
-            fn->vreg_color[i] = chosen;
+            fn->vreg_color[best] = chosen;
             if (chosen > max_color) max_color = chosen;
         } else {
-            fn->vreg_color[i] = -2;
+            fn->vreg_color[best] = -2;
             spills++;
         }
+        colored[best] = 1;
     }
+    free(colored);
 
     fn->regs_used = max_color + 1;
     fn->spills = spills;
