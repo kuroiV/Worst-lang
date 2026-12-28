@@ -1082,8 +1082,10 @@ with tempfile.TemporaryDirectory() as td:
     x_build = None
     x_run = None
     if is_x86_host:
+        x86_env = os.environ.copy()
+        x86_env["WORST_SSA_X86_REQUIRED"] = "1"
         x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
-                                 capture_output=True, text=True, timeout=20)
+                                 capture_output=True, text=True, timeout=20, env=x86_env)
         if x_build.returncode == 0:
             x_run = subprocess.run([x86_bin], capture_output=True, text=True, timeout=10)
     x86_ok = (not is_x86_host) or (x_run is not None and x_run.returncode == 0)
