@@ -98,6 +98,7 @@ static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm
     in->sym = sym;
     in->arg_count = 0;
     in->args = NULL;
+    in->ssa_ver = 0;
     return in;
 }
 
