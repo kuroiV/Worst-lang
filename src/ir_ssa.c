@@ -1416,8 +1416,14 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
             int succ = succs[si];
             if (succ < 0 || succ >= nb) { ok = 0; continue; }
             int occurrences = 0;
-            for (int p = 0; p < fn->blocks[succ].pred_count; p++)
-                if (fn->blocks[succ].preds[p] == bi) occurrences++;
+            const IrBlock *succ_bb = &fn->blocks[succ];
+            if (succ_bb->pred_count < 0 ||
+                (succ_bb->pred_count > 0 && !succ_bb->preds)) {
+                ok = 0;
+                continue;
+            }
+            for (int p = 0; p < succ_bb->pred_count; p++)
+                if (succ_bb->preds[p] == bi) occurrences++;
             if (occurrences != 1) ok = 0;
         }
     }
