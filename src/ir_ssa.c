@@ -1957,6 +1957,269 @@ char *ir_codegen_c_body(const Program *prog, const FnDecl *decl) {
     return body;
 }
 
+static int ir_x86_slot_offset(int reg) {
+    return (reg + 1) * 8;
+}
+
+static int ir_x86_tmp_offset(int nv, int reg) {
+    return (nv + reg + 1) * 8;
+}
+
+static void ir_x86_emit_phi_edge(FILE *out, const IrFunc *fn,
+                                 int nv, int pred, int succ) {
+    const IrBlock *to = &fn->blocks[succ];
+    int pred_index = -1;
+    for (int p = 0; p < to->pred_count; p++)
+        if (to->preds[p] == pred) { pred_index = p; break; }
+    if (pred_index < 0) return;
+
+    for (size_t ii = 0; ii < to->count; ii++) {
+        const IrInst *phi = &to->insts[ii];
+        if (phi->op != IR_PHI) continue;
+        int arg = pred_index < phi->arg_count ? phi->args[pred_index] : -1;
+        int tmp_off = ir_x86_tmp_offset(nv, phi->dst);
+        if (arg >= 0) {
+            fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                    ir_x86_slot_offset(arg));
+            fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n", tmp_off);
+        } else {
+            fprintf(out, "    mov QWORD PTR [rbp - %d], 0\n", tmp_off);
+        }
+    }
+    for (size_t ii = 0; ii < to->count; ii++) {
+        const IrInst *phi = &to->insts[ii];
+        if (phi->op != IR_PHI) continue;
+        int tmp_off = ir_x86_tmp_offset(nv, phi->dst);
+        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n", tmp_off);
+        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                ir_x86_slot_offset(phi->dst));
+    }
+}
+
+char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
+                                 const char *fname) {
+    if (!ir_c_function_supported(prog, decl) ||
+        !ir_c_valid_ident(fname) || decl->param_count > 6)
+        return NULL;
+
+    IrFunc fn;
+    memset(&fn, 0, sizeof(fn));
+    fn.name = decl->name;
+    fn.cur_bb = new_bb(&fn);
+    for (size_t p = 0; p < decl->param_count; p++) {
+        int value = fn.next_vreg++;
+        emit_ir(&fn, IR_PARAM, value, -1, -1, (long long)p,
+                TOK_EOF, decl->params[p].name);
+    }
+    lower_stmt(&fn, decl->body);
+    ir_pass_const_fold(&fn);
+    ir_pass_dce(&fn);
+    ir_build_cfg_dom_and_phi(&fn);
+    ir_pass_cse(&fn);
+    ir_pass_licm(&fn);
+    ir_pass_ssa_rename(&fn);
+    fn.verified = ir_verify_cfg_ssa(&fn);
+    ir_pass_graph_color_regalloc(&fn);
+
+    int nv = fn.next_vreg;
+    int supported = fn.verified && fn.alloc_verified;
+    for (size_t bi = 0; bi < fn.block_count; bi++) {
+        const IrBlock *bb = &fn.blocks[bi];
+        if (bb->count == 0 ||
+            (bb->insts[bb->count - 1].op != IR_BR &&
+             bb->insts[bb->count - 1].op != IR_CBR &&
+             bb->insts[bb->count - 1].op != IR_RET)) {
+            if (!decl->ret_type || decl->ret_type->kind != TY_VOID)
+                supported = 0;
+        }
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_LOAD_VAR || in->op == IR_STORE_VAR ||
+                (in->op == IR_CONST && in->sym) ||
+                (in->op == IR_CALL &&
+                 (!ir_c_valid_ident(in->sym) || in->dst < 0 ||
+                  in->arg_count > 6 ||
+                  (in->sym && strcmp(in->sym, decl->name) == 0))) ||
+                (in->op == IR_BINOP && !ir_c_binop(in->tok)) ||
+                (in->op == IR_UNOP && in->tok != TOK_MINUS &&
+                 in->tok != TOK_BANG && in->tok != TOK_TILDE))
+                supported = 0;
+        }
+    }
+
+    FILE *out = supported ? tmpfile() : NULL;
+    if (!out) supported = 0;
+    if (supported) {
+        size_t raw_frame = ((size_t)(nv > 0 ? nv : 1) * 2u + 1u) * 8u;
+        size_t frame_size = (raw_frame + 15u) & ~(size_t)15u;
+        static const char *arg_regs[6] = {
+            "rdi", "rsi", "rdx", "rcx", "r8", "r9"
+        };
+
+        fprintf(out, ".globl %s\n.type %s, @function\n%s:\n",
+                fname, fname, fname);
+        fprintf(out, "    push rbp\n    mov rbp, rsp\n    sub rsp, %zu\n",
+                frame_size);
+        for (size_t p = 0; p < decl->param_count; p++)
+            fprintf(out, "    mov QWORD PTR [rbp - %d], %s\n",
+                    ir_x86_slot_offset((int)p), arg_regs[p]);
+        fprintf(out, "    jmp .Lssa_%s_bb0\n", fname);
+
+        for (size_t bi = 0; bi < fn.block_count; bi++) {
+            const IrBlock *bb = &fn.blocks[bi];
+            fprintf(out, ".Lssa_%s_bb%zu:\n", fname, bi);
+            for (size_t ii = 0; ii < bb->count; ii++) {
+                const IrInst *in = &bb->insts[ii];
+                switch (in->op) {
+                    case IR_PARAM:
+                        break;
+                    case IR_CONST:
+                        fprintf(out, "    movabs rax, 0x%016llx\n",
+                                (unsigned long long)in->imm);
+                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                                ir_x86_slot_offset(in->dst));
+                        break;
+                    case IR_COPY:
+                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                                ir_x86_slot_offset(in->a));
+                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                                ir_x86_slot_offset(in->dst));
+                        break;
+                    case IR_BINOP: {
+                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                                ir_x86_slot_offset(in->a));
+                        fprintf(out, "    mov rcx, QWORD PTR [rbp - %d]\n",
+                                ir_x86_slot_offset(in->b));
+                        switch (in->tok) {
+                            case TOK_PLUS: fputs("    add rax, rcx\n", out); break;
+                            case TOK_MINUS: fputs("    sub rax, rcx\n", out); break;
+                            case TOK_STAR: fputs("    imul rax, rcx\n", out); break;
+                            case TOK_SLASH:
+                                fputs("    cqo\n    idiv rcx\n", out);
+                                break;
+                            case TOK_PERCENT:
+                                fputs("    cqo\n    idiv rcx\n    mov rax, rdx\n", out);
+                                break;
+                            case TOK_AMP: fputs("    and rax, rcx\n", out); break;
+                            case TOK_PIPE: fputs("    or rax, rcx\n", out); break;
+                            case TOK_CARET: fputs("    xor rax, rcx\n", out); break;
+                            case TOK_SHL: fputs("    sal rax, cl\n", out); break;
+                            case TOK_SHR: fputs("    sar rax, cl\n", out); break;
+                            case TOK_EQEQ:
+                            case TOK_NEQ:
+                            case TOK_LT:
+                            case TOK_LE:
+                            case TOK_GT:
+                            case TOK_GE: {
+                                const char *cc = in->tok == TOK_EQEQ ? "sete" :
+                                                 in->tok == TOK_NEQ ? "setne" :
+                                                 in->tok == TOK_LT ? "setl" :
+                                                 in->tok == TOK_LE ? "setle" :
+                                                 in->tok == TOK_GT ? "setg" : "setge";
+                                fputs("    cmp rax, rcx\n", out);
+                                fprintf(out, "    %s al\n    movzx rax, al\n", cc);
+                                break;
+                            }
+                            default:
+                                supported = 0;
+                                break;
+                        }
+                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                                ir_x86_slot_offset(in->dst));
+                        break;
+                    }
+                    case IR_UNOP:
+                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                                ir_x86_slot_offset(in->a));
+                        if (in->tok == TOK_MINUS) fputs("    neg rax\n", out);
+                        else if (in->tok == TOK_TILDE) fputs("    not rax\n", out);
+                        else {
+                            fputs("    test rax, rax\n    sete al\n    movzx rax, al\n", out);
+                        }
+                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                                ir_x86_slot_offset(in->dst));
+                        break;
+                    case IR_CALL:
+                        for (int k = 0; k < in->arg_count; k++) {
+                            fprintf(out, "    mov %s, QWORD PTR [rbp - %d]\n",
+                                    arg_regs[k], ir_x86_slot_offset(in->args[k]));
+                        }
+                        fprintf(out, "    call %s\n", in->sym);
+                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
+                                ir_x86_slot_offset(in->dst));
+                        break;
+                    case IR_BR:
+                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, in->a);
+                        fprintf(out, "    jmp .Lssa_%s_bb%d\n", fname, in->a);
+                        break;
+                    case IR_CBR:
+                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                                ir_x86_slot_offset(in->a));
+                        fputs("    test rax, rax\n", out);
+                        fprintf(out, "    jne .Lssa_%s_true_%zu\n", fname, bi);
+                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, (int)in->imm);
+                        fprintf(out, "    jmp .Lssa_%s_bb%lld\n", fname, in->imm);
+                        fprintf(out, ".Lssa_%s_true_%zu:\n", fname, bi);
+                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, in->b);
+                        fprintf(out, "    jmp .Lssa_%s_bb%d\n", fname, in->b);
+                        break;
+                    case IR_RET:
+                        if (in->a >= 0)
+                            fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
+                                    ir_x86_slot_offset(in->a));
+                        else
+                            fputs("    xor eax, eax\n", out);
+                        fputs("    mov rsp, rbp\n    pop rbp\n    ret\n", out);
+                        break;
+                    case IR_PHI:
+                    case IR_NOP:
+                        break;
+                    case IR_LOAD_VAR:
+                    case IR_STORE_VAR:
+                        supported = 0;
+                        break;
+                }
+            }
+            if (bb->count == 0 ||
+                (bb->insts[bb->count - 1].op != IR_BR &&
+                 bb->insts[bb->count - 1].op != IR_CBR &&
+                 bb->insts[bb->count - 1].op != IR_RET)) {
+                if (decl->ret_type && decl->ret_type->kind == TY_VOID)
+                    fputs("    mov rsp, rbp\n    pop rbp\n    ret\n", out);
+                else
+                    supported = 0;
+            }
+        }
+        fprintf(out, ".size %s, .-%s\n", fname, fname);
+        fflush(out);
+    }
+
+    char *result = NULL;
+    if (supported) {
+        if (fseek(out, 0, SEEK_END) == 0) {
+            long size = ftell(out);
+            if (size >= 0 && fseek(out, 0, SEEK_SET) == 0) {
+                result = xmalloc((size_t)size + 1);
+                size_t got = fread(result, 1, (size_t)size, out);
+                result[got] = '\0';
+                if (got != (size_t)size) { free(result); result = NULL; }
+            }
+        }
+    }
+    if (out) fclose(out);
+
+    for (size_t bi = 0; bi < fn.block_count; bi++) {
+        for (size_t ii = 0; ii < fn.blocks[bi].count; ii++)
+            free(fn.blocks[bi].insts[ii].args);
+        free(fn.blocks[bi].df);
+        free(fn.blocks[bi].preds);
+        free(fn.blocks[bi].insts);
+    }
+    free(fn.vreg_color);
+    free(fn.blocks);
+    return result;
+}
+
 int ir_dump_program(const Program *prog) {
     int all_verified = 1;
     const char *leaf_names[64];
