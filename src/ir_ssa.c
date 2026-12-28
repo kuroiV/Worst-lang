@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <stdint.h>
 
 typedef enum {
     IR_CONST,
@@ -403,21 +404,6 @@ static void add_pred(IrBlock *bb, int from) {
     bb->preds[bb->pred_count++] = from;
 }
 
-static int dom_intersect(const IrFunc *fn, int b1, int b2) {
-    int f1 = b1, f2 = b2;
-    int guard = 0;
-    while (f1 != f2 && guard++ < (int)(fn->block_count * 2 + 1)) {
-        while (f1 > f2) {
-            if (f1 < 0 || fn->blocks[f1].idom < 0) return 0;
-            f1 = fn->blocks[f1].idom;
-        }
-        while (f2 > f1) {
-            if (f2 < 0 || fn->blocks[f2].idom < 0) return 0;
-            f2 = fn->blocks[f2].idom;
-        }
-    }
-    return f1 >= 0 ? f1 : 0;
-}
 
 static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
     IrBlock *bb = &fn->blocks[bb_id];
@@ -465,56 +451,123 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
         }
     }
 
-    /* 2. Compute immediate dominators (iterative dataflow) */
-    fn->blocks[0].idom = 0;
+    /* 2. Compute reachability and dominators with dynamically sized bitsets.
+     * This avoids relying on block IDs being reverse-postorder numbers. */
+    unsigned char *reachable = xcalloc((size_t)nb, 1);
+    int *queue = xmalloc((size_t)nb * sizeof(int));
+    int qhead = 0, qtail = 0;
+    reachable[0] = 1;
+    queue[qtail++] = 0;
+    while (qhead < qtail) {
+        int from = queue[qhead++];
+        IrBlock *src = &fn->blocks[from];
+        if (src->count == 0) continue;
+        IrInst *term = &src->insts[src->count - 1];
+        int succs[2] = {-1, -1};
+        int succ_count = 0;
+        if (term->op == IR_BR) succs[succ_count++] = term->a;
+        else if (term->op == IR_CBR) {
+            succs[succ_count++] = term->b;
+            succs[succ_count++] = (int)term->imm;
+        }
+        for (int s = 0; s < succ_count; s++) {
+            int to = succs[s];
+            if (to >= 0 && to < nb && !reachable[to]) {
+                reachable[to] = 1;
+                queue[qtail++] = to;
+            }
+        }
+    }
+
+    size_t words = ((size_t)nb + 63u) / 64u;
+    uint64_t *dom = xcalloc((size_t)nb * words, sizeof(uint64_t));
+    uint64_t *next_dom = xcalloc(words, sizeof(uint64_t));
+    for (int b = 0; b < nb; b++) {
+        fn->blocks[b].idom = -1;
+        if (!reachable[b]) continue;
+        uint64_t *row = &dom[(size_t)b * words];
+        if (b == 0) {
+            row[0] |= UINT64_C(1);
+        } else {
+            for (int d = 0; d < nb; d++)
+                if (reachable[d]) row[(size_t)d / 64u] |= UINT64_C(1) << ((unsigned)d % 64u);
+        }
+    }
+
     int changed = 1;
-    long long iters = 0;
-    while (changed && iters++ < (long long)nb * (long long)nb + 1) {
+    while (changed) {
         changed = 0;
         for (int b = 1; b < nb; b++) {
-            IrBlock *bb = &fn->blocks[b];
-            int new_idom = -1;
-            for (int p = 0; p < bb->pred_count; p++) {
-                int pred = bb->preds[p];
-                if (fn->blocks[pred].idom != -1) {
-                    new_idom = pred;
-                    break;
+            if (!reachable[b]) continue;
+            int have_pred = 0;
+            memset(next_dom, 0, words * sizeof(uint64_t));
+            for (int p = 0; p < fn->blocks[b].pred_count; p++) {
+                int pred = fn->blocks[b].preds[p];
+                if (pred < 0 || pred >= nb || !reachable[pred]) continue;
+                const uint64_t *pred_dom = &dom[(size_t)pred * words];
+                if (!have_pred) {
+                    memcpy(next_dom, pred_dom, words * sizeof(uint64_t));
+                    have_pred = 1;
+                } else {
+                    for (size_t w = 0; w < words; w++) next_dom[w] &= pred_dom[w];
                 }
             }
-            if (new_idom == -1) continue;
-            for (int p = 0; p < bb->pred_count; p++) {
-                int pred = bb->preds[p];
-                if (pred == new_idom) continue;
-                if (fn->blocks[pred].idom != -1) {
-                    new_idom = dom_intersect(fn, pred, new_idom);
-                }
-            }
-            if (bb->idom != new_idom) {
-                bb->idom = new_idom;
+            if (!have_pred) continue;
+            next_dom[(size_t)b / 64u] |= UINT64_C(1) << ((unsigned)b % 64u);
+            uint64_t *row = &dom[(size_t)b * words];
+            if (memcmp(row, next_dom, words * sizeof(uint64_t)) != 0) {
+                memcpy(row, next_dom, words * sizeof(uint64_t));
                 changed = 1;
             }
         }
     }
 
-    /* 3. Allocate full-size dominance-frontier rows. */
-    int cap_nb = nb;
-    for (int b = 0; b < nb; b++) {
-        fn->blocks[b].df = xcalloc((size_t)nb, 1);
+    /* The immediate dominator is the strict dominator with the deepest
+     * dominator set (the largest number of dominators). */
+    for (int b = 1; b < nb; b++) {
+        if (!reachable[b]) continue;
+        const uint64_t *row = &dom[(size_t)b * words];
+        int best = -1;
+        int best_depth = -1;
+        for (int d = 0; d < nb; d++) {
+            if (d == b || !((row[(size_t)d / 64u] >> ((unsigned)d % 64u)) & 1u))
+                continue;
+            const uint64_t *drow = &dom[(size_t)d * words];
+            int depth = 0;
+            for (size_t w = 0; w < words; w++) {
+                uint64_t bits = drow[w];
+                while (bits) { bits &= bits - 1; depth++; }
+            }
+            if (depth > best_depth) { best = d; best_depth = depth; }
+        }
+        fn->blocks[b].idom = best;
     }
-    for (int b = 0; b < cap_nb; b++) {
+    fn->blocks[0].idom = 0;
+
+    /* 3. Compute full dominance frontiers for reachable CFG nodes. */
+    for (int b = 0; b < nb; b++)
+        fn->blocks[b].df = xcalloc((size_t)nb, 1);
+    for (int b = 0; b < nb; b++) {
+        if (!reachable[b]) continue;
         IrBlock *bb = &fn->blocks[b];
-        if (bb->pred_count >= 2) {
-            for (int p = 0; p < bb->pred_count; p++) {
-                int runner = bb->preds[p];
-                int guard = 0;
-                while (runner >= 0 && runner != bb->idom && guard++ < nb) {
-                    fn->blocks[runner].df[b] = 1;
-                    if (fn->blocks[runner].idom == runner) break;
-                    runner = fn->blocks[runner].idom;
-                }
+        int reachable_preds = 0;
+        for (int p = 0; p < bb->pred_count; p++)
+            if (reachable[bb->preds[p]]) reachable_preds++;
+        if (reachable_preds < 2) continue;
+        for (int p = 0; p < bb->pred_count; p++) {
+            int runner = bb->preds[p];
+            if (runner < 0 || runner >= nb || !reachable[runner]) continue;
+            int guard = 0;
+            while (runner >= 0 && runner != bb->idom && guard++ < nb) {
+                fn->blocks[runner].df[b] = 1;
+                runner = fn->blocks[runner].idom;
             }
         }
     }
+    free(next_dom);
+    free(dom);
+    free(queue);
+    free(reachable);
 
     /* 4. Insert PHIs at the iterated dominance frontier of each variable.
      * Newly inserted PHIs are definitions and can force downstream PHIs. */
