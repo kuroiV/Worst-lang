@@ -645,41 +645,57 @@ static void ir_pass_cse(IrFunc *fn) {
     }
 }
 
-/* Pass 2b: Loop-Invariant Code Motion (hoist invariant IR_CONST into pre-header) */
+/* Return true when candidate is dominated by dom in the computed CFG tree. */
+static int ir_block_dominated_by(const IrFunc *fn, int candidate, int dom) {
+    int current = candidate;
+    int guard = 0;
+    while (current >= 0 && current < (int)fn->block_count && guard++ <= (int)fn->block_count) {
+        if (current == dom) return 1;
+        int parent = fn->blocks[current].idom;
+        if (parent == current || parent < 0) break;
+        current = parent;
+    }
+    return 0;
+}
+
+/* Pass 2b: Conservative LICM for single-latch natural loops. */
 static void ir_pass_licm(IrFunc *fn) {
     int nb = (int)fn->block_count;
     for (int bi = 1; bi < nb; bi++) {
-        IrBlock *loop_body = &fn->blocks[bi];
-        if (loop_body->count == 0) continue;
+        IrBlock *latch = &fn->blocks[bi];
+        if (latch->count == 0) continue;
 
-        IrInst *backedge = &loop_body->insts[loop_body->count - 1];
-        if (backedge->op != IR_BR || backedge->a < 1 || backedge->a >= bi)
+        IrInst *backedge = &latch->insts[latch->count - 1];
+        if (backedge->op != IR_BR || backedge->a < 0 || backedge->a >= nb)
             continue;
 
         int header_id = backedge->a;
+        if (!ir_block_dominated_by(fn, bi, header_id))
+            continue;
+
         IrBlock *header = &fn->blocks[header_id];
         int preheader_id = -1;
-        int backedge_count = 0;
+        int latch_count = 0;
         int valid = 1;
 
         /*
-         * The old header_id - 1 guess breaks for nested loops: the block
-         * immediately before an inner header is often an outer-loop exit,
-         * not the inner loop's preheader. Use the CFG predecessors built
-         * before this pass and require one outside predecessor plus this
-         * single backedge.
+         * Classify predecessors by dominance, not block-number ordering.
+         * A natural-loop backedge comes from a block dominated by its header;
+         * the preheader is the unique predecessor not dominated by the header.
+         * Multiple latches are conservatively skipped until we can combine
+         * their invariant candidates safely.
          */
         for (int p = 0; p < header->pred_count; p++) {
             int pred_id = header->preds[p];
-            if (pred_id > header_id) {
+            if (ir_block_dominated_by(fn, pred_id, header_id)) {
+                latch_count++;
                 if (pred_id != bi) valid = 0;
-                backedge_count++;
             } else {
                 if (preheader_id >= 0) valid = 0;
                 preheader_id = pred_id;
             }
         }
-        if (!valid || backedge_count != 1 || preheader_id < 0)
+        if (!valid || latch_count != 1 || preheader_id < 0)
             continue;
 
         IrBlock *preheader = &fn->blocks[preheader_id];
@@ -688,24 +704,24 @@ static void ir_pass_licm(IrFunc *fn) {
         if (preheader_term->op != IR_BR || preheader_term->a != header_id)
             continue;
 
-        size_t ins_pos = preheader->count - 1; /* right before terminator */
-        for (size_t ii = 0; ii < loop_body->count; ii++) {
-            IrInst *in = &loop_body->insts[ii];
-            if (in->op == IR_CONST && in->dst >= 0 && !in->sym) {
-                if (preheader->count == preheader->cap) {
-                    preheader->cap = preheader->cap ? preheader->cap * 2 : 16;
-                    preheader->insts = xrealloc(preheader->insts,
-                                                preheader->cap * sizeof(IrInst));
-                }
-                memmove(&preheader->insts[ins_pos + 1],
-                        &preheader->insts[ins_pos],
-                        (preheader->count - ins_pos) * sizeof(IrInst));
-                preheader->insts[ins_pos] = *in;
-                preheader->count++;
-                ins_pos++;
-                in->op = IR_NOP;
-                fn->licm_hoisted++;
+        size_t ins_pos = preheader->count - 1;
+        for (size_t ii = 0; ii < latch->count; ii++) {
+            IrInst *in = &latch->insts[ii];
+            if (in->op != IR_CONST || in->dst < 0 || in->sym)
+                continue;
+            if (preheader->count == preheader->cap) {
+                preheader->cap = preheader->cap ? preheader->cap * 2 : 16;
+                preheader->insts = xrealloc(preheader->insts,
+                                            preheader->cap * sizeof(IrInst));
             }
+            memmove(&preheader->insts[ins_pos + 1],
+                    &preheader->insts[ins_pos],
+                    (preheader->count - ins_pos) * sizeof(IrInst));
+            preheader->insts[ins_pos] = *in;
+            preheader->count++;
+            ins_pos++;
+            in->op = IR_NOP;
+            fn->licm_hoisted++;
         }
     }
 }
