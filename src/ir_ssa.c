@@ -468,7 +468,7 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     fn->blocks[0].idom = 0;
     int changed = 1;
     int iters = 0;
-    while (changed && iters++ < 64) {
+    while (changed && iters++ < nb * nb + 1) {
         changed = 0;
         for (int b = 1; b < nb; b++) {
             IrBlock *bb = &fn->blocks[b];
@@ -506,8 +506,8 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
             for (int p = 0; p < bb->pred_count; p++) {
                 int runner = bb->preds[p];
                 int guard = 0;
-                while (runner >= 0 && runner != bb->idom && guard++ < 64) {
-                    if (runner < cap_nb) fn->blocks[runner].df[b] = 1;
+                while (runner >= 0 && runner != bb->idom && guard++ < nb) {
+                    fn->blocks[runner].df[b] = 1;
                     if (fn->blocks[runner].idom == runner) break;
                     runner = fn->blocks[runner].idom;
                 }
@@ -602,9 +602,10 @@ static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
     int nb = (int)fn->block_count;
     if (bb_id < 0 || bb_id >= nb || visited[bb_id] || depth > nb) return;
     visited[bb_id] = 1;
-    int saved_values[64], saved_versions[64];
-    memcpy(saved_values, current, sizeof(saved_values));
-    memcpy(saved_versions, versions, sizeof(saved_versions));
+    int *saved_values = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+    int *saved_versions = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+    memcpy(saved_values, current, (size_t)nsym * sizeof(int));
+    memcpy(saved_versions, versions, (size_t)nsym * sizeof(int));
     IrBlock *bb = &fn->blocks[bb_id];
 
     for (size_t ii = 0; ii < bb->count; ii++) {
@@ -667,15 +668,26 @@ static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
             ir_ssa_rename_block(fn, child, names, nsym, current,
                                 versions, visited, depth + 1);
 
-    memcpy(current, saved_values, sizeof(saved_values));
-    memcpy(versions, saved_versions, sizeof(saved_versions));
+    memcpy(current, saved_values, (size_t)nsym * sizeof(int));
+    memcpy(versions, saved_versions, (size_t)nsym * sizeof(int));
+    free(saved_versions);
+    free(saved_values);
 }
 
 static void ir_pass_ssa_rename(IrFunc *fn) {
-    const char *names[64];
-    int nsym = 0, current[64], versions[64];
-    for (int k = 0; k < 64; k++) { current[k] = -1; versions[k] = 0; }
+    size_t symbol_capacity = 0;
+    for (size_t bi = 0; bi < fn->block_count; bi++)
+        for (size_t ii = 0; ii < fn->blocks[bi].count; ii++) {
+            IrInst *in = &fn->blocks[bi].insts[ii];
+            if (in->sym && (in->op == IR_PHI || in->op == IR_STORE_VAR ||
+                            in->op == IR_LOAD_VAR) &&
+                strcmp(in->sym, "<mem>") != 0)
+                symbol_capacity++;
+        }
+    if (symbol_capacity == 0 || fn->block_count == 0) return;
 
+    const char **names = xmalloc(symbol_capacity * sizeof(*names));
+    int nsym = 0;
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         IrBlock *bb = &fn->blocks[bi];
         for (size_t ii = 0; ii < bb->count; ii++) {
@@ -683,23 +695,32 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
             if (!in->sym || (in->op != IR_PHI && in->op != IR_STORE_VAR &&
                              in->op != IR_LOAD_VAR)) continue;
             if (ir_ssa_symbol_index(names, nsym, in->sym) < 0 &&
-                nsym < 64 && strcmp(in->sym, "<mem>") != 0)
+                strcmp(in->sym, "<mem>") != 0)
                 names[nsym++] = in->sym;
         }
     }
-    if (nsym == 0 || fn->block_count == 0) return;
+
+    int *current = xmalloc((size_t)nsym * sizeof(int));
+    int *versions = xcalloc((size_t)nsym, sizeof(int));
+    for (int k = 0; k < nsym; k++) current[k] = -1;
+
     unsigned char *visited = xcalloc(fn->block_count, 1);
     ir_ssa_rename_block(fn, 0, names, nsym, current, versions, visited, 0);
     for (size_t bi = 1; bi < fn->block_count; bi++) {
         if (!visited[bi] && fn->blocks[bi].idom < 0) {
-            for (int k = 0; k < 64; k++) { current[k] = -1; versions[k] = 0; }
+            for (int k = 0; k < nsym; k++) {
+                current[k] = -1;
+                versions[k] = 0;
+            }
             ir_ssa_rename_block(fn, (int)bi, names, nsym, current,
                                 versions, visited, 0);
         }
     }
     free(visited);
+    free(versions);
+    free(current);
+    free(names);
 }
-
 /* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
 static const char *g_phys_regs[5] = {"rbx", "r12", "r13", "r14", "r15"};
 
