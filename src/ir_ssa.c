@@ -651,17 +651,17 @@ static int ir_ssa_symbol_index(const char **names, int nsym, const char *sym) {
     return -1;
 }
 
-static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
-                                const char **names, int nsym,
-                                int *current, int *versions,
-                                unsigned char *visited, int depth) {
+typedef struct {
+    int bb_id;
+    int next_child;
+    int *saved_values;
+    int *saved_versions;
+} IrRenameFrame;
+
+static void ir_ssa_process_block(IrFunc *fn, int bb_id,
+                                 const char **names, int nsym,
+                                 int *current, int *versions) {
     int nb = (int)fn->block_count;
-    if (bb_id < 0 || bb_id >= nb || visited[bb_id] || depth > nb) return;
-    visited[bb_id] = 1;
-    int *saved_values = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
-    int *saved_versions = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
-    memcpy(saved_values, current, (size_t)nsym * sizeof(int));
-    memcpy(saved_versions, versions, (size_t)nsym * sizeof(int));
     IrBlock *bb = &fn->blocks[bb_id];
 
     for (size_t ii = 0; ii < bb->count; ii++) {
@@ -718,16 +718,57 @@ static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
                 phi->args[pred_index] = current[idx];
         }
     }
+}
 
-    for (int child = 0; child < nb; child++)
-        if (child != bb_id && fn->blocks[child].idom == bb_id)
-            ir_ssa_rename_block(fn, child, names, nsym, current,
-                                versions, visited, depth + 1);
+/* Iterative dominator-tree traversal avoids C call-stack growth on deep CFGs. */
+static void ir_ssa_rename_root(IrFunc *fn, int root,
+                              const char **names, int nsym,
+                              int *current, int *versions,
+                              unsigned char *visited) {
+    int nb = (int)fn->block_count;
+    IrRenameFrame *stack = xcalloc((size_t)nb, sizeof(IrRenameFrame));
+    int top = 0;
 
-    memcpy(current, saved_values, (size_t)nsym * sizeof(int));
-    memcpy(versions, saved_versions, (size_t)nsym * sizeof(int));
-    free(saved_versions);
-    free(saved_values);
+    stack[0].bb_id = root;
+    stack[0].next_child = 0;
+    stack[0].saved_values = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+    stack[0].saved_versions = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+    memcpy(stack[0].saved_values, current, (size_t)nsym * sizeof(int));
+    memcpy(stack[0].saved_versions, versions, (size_t)nsym * sizeof(int));
+    visited[root] = 1;
+    ir_ssa_process_block(fn, root, names, nsym, current, versions);
+
+    while (top >= 0) {
+        IrRenameFrame *frame = &stack[top];
+        int child = -1;
+        while (frame->next_child < nb) {
+            int candidate = frame->next_child++;
+            if (candidate != frame->bb_id && !visited[candidate] &&
+                fn->blocks[candidate].idom == frame->bb_id) {
+                child = candidate;
+                break;
+            }
+        }
+
+        if (child >= 0) {
+            top++;
+            stack[top].bb_id = child;
+            stack[top].next_child = 0;
+            stack[top].saved_values = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+            stack[top].saved_versions = xmalloc((size_t)(nsym ? nsym : 1) * sizeof(int));
+            memcpy(stack[top].saved_values, current, (size_t)nsym * sizeof(int));
+            memcpy(stack[top].saved_versions, versions, (size_t)nsym * sizeof(int));
+            visited[child] = 1;
+            ir_ssa_process_block(fn, child, names, nsym, current, versions);
+        } else {
+            memcpy(current, frame->saved_values, (size_t)nsym * sizeof(int));
+            memcpy(versions, frame->saved_versions, (size_t)nsym * sizeof(int));
+            free(frame->saved_versions);
+            free(frame->saved_values);
+            top--;
+        }
+    }
+    free(stack);
 }
 
 static void ir_pass_ssa_rename(IrFunc *fn) {
@@ -761,15 +802,15 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
     for (int k = 0; k < nsym; k++) current[k] = -1;
 
     unsigned char *visited = xcalloc(fn->block_count, 1);
-    ir_ssa_rename_block(fn, 0, names, nsym, current, versions, visited, 0);
+    ir_ssa_rename_root(fn, 0, names, nsym, current, versions, visited);
     for (size_t bi = 1; bi < fn->block_count; bi++) {
         if (!visited[bi] && fn->blocks[bi].idom < 0) {
             for (int k = 0; k < nsym; k++) {
                 current[k] = -1;
                 versions[k] = 0;
             }
-            ir_ssa_rename_block(fn, (int)bi, names, nsym, current,
-                                versions, visited, 0);
+            ir_ssa_rename_root(fn, (int)bi, names, nsym, current,
+                               versions, visited);
         }
     }
     free(visited);
@@ -777,158 +818,6 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
     free(current);
     free(names);
 }
-/* Verify structural CFG and SSA invariants before reporting the IR. */
-static int ir_verify_value_dominates(const IrFunc *fn,
-                                      const int *def_block, const int *def_pos,
-                                      int value, int use_block, int use_pos) {
-    if (value < 0 || value >= fn->next_vreg || def_block[value] < 0) return 0;
-    int definition = def_block[value];
-    if (definition == use_block) return def_pos[value] < use_pos;
-    int current = use_block;
-    int guard = 0;
-    while (current >= 0 && current < (int)fn->block_count &&
-           guard++ <= (int)fn->block_count) {
-        if (current == definition) return 1;
-        int parent = fn->blocks[current].idom;
-        if (parent < 0 || parent == current) break;
-        current = parent;
-    }
-    return 0;
-}
-
-static int ir_verify_regular_uses(const IrFunc *fn, const IrInst *in,
-                                  const int *def_block, const int *def_pos,
-                                  int block, int position) {
-    int values[2] = {-1, -1};
-    int count = 0;
-    switch (in->op) {
-        case IR_COPY:
-        case IR_UNOP:
-        case IR_STORE_VAR:
-        case IR_CBR:
-        case IR_RET:
-            values[count++] = in->a;
-            break;
-        case IR_BINOP:
-            values[count++] = in->a;
-            values[count++] = in->b;
-            break;
-        case IR_CALL:
-            for (int k = 0; k < in->arg_count; k++)
-                if (in->args[k] >= 0 &&
-                    !ir_verify_value_dominates(fn, def_block, def_pos,
-                                               in->args[k], block, position))
-                    return 0;
-            break;
-        default:
-            break;
-    }
-    for (int k = 0; k < count; k++) {
-        if (values[k] < 0) continue;
-        if (!ir_verify_value_dominates(fn, def_block, def_pos,
-                                       values[k], block, position))
-            return 0;
-    }
-    return 1;
-}
-
-/* Verify CFG structure, unique SSA definitions, and dominance of every use. */
-static int ir_verify_cfg_ssa(const IrFunc *fn) {
-    int nb = (int)fn->block_count;
-    int nv = fn->next_vreg;
-    int *def_block = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
-    int *def_pos = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
-    for (int v = 0; v < nv; v++) {
-        def_block[v] = -1;
-        def_pos[v] = -1;
-    }
-
-    for (int bi = 0; bi < nb; bi++) {
-        const IrBlock *bb = &fn->blocks[bi];
-        for (size_t ii = 0; ii < bb->count; ii++) {
-            const IrInst *in = &bb->insts[ii];
-            if (in->op == IR_NOP || in->dst < 0) continue;
-            if (in->dst >= nv || def_block[in->dst] >= 0) {
-                free(def_pos);
-                free(def_block);
-                return 0;
-            }
-            def_block[in->dst] = bi;
-            def_pos[in->dst] = (int)ii;
-        }
-    }
-
-    for (int bi = 0; bi < nb; bi++) {
-        const IrBlock *bb = &fn->blocks[bi];
-        for (int p = 0; p < bb->pred_count; p++) {
-            int pred = bb->preds[p];
-            if (pred < 0 || pred >= nb || fn->blocks[pred].count == 0) {
-                free(def_pos); free(def_block); return 0;
-            }
-            const IrInst *term = &fn->blocks[pred].insts[fn->blocks[pred].count - 1];
-            int reaches = (term->op == IR_BR && term->a == bi) ||
-                          (term->op == IR_CBR && (term->b == bi || term->imm == bi));
-            if (!reaches) { free(def_pos); free(def_block); return 0; }
-            for (int q = p + 1; q < bb->pred_count; q++)
-                if (bb->preds[q] == pred) {
-                    free(def_pos); free(def_block); return 0;
-                }
-        }
-
-        for (size_t ii = 0; ii < bb->count; ii++) {
-            const IrInst *in = &bb->insts[ii];
-            if (in->op == IR_BR && (in->a < 0 || in->a >= nb)) {
-                free(def_pos); free(def_block); return 0;
-            }
-            if (in->op == IR_CBR &&
-                (in->b < 0 || in->b >= nb || in->imm < 0 || in->imm >= nb)) {
-                free(def_pos); free(def_block); return 0;
-            }
-            if (in->op == IR_PHI) {
-                if (in->arg_count != bb->pred_count ||
-                    (in->arg_count > 0 && !in->args)) {
-                    free(def_pos); free(def_block); return 0;
-                }
-                for (int p = 0; p < in->arg_count; p++) {
-                    int value = in->args[p];
-                    if (value >= 0 &&
-                        !ir_verify_value_dominates(fn, def_block, def_pos,
-                                                   value, bb->preds[p],
-                                                   (int)fn->blocks[bb->preds[p]].count)) {
-                        free(def_pos); free(def_block); return 0;
-                    }
-                }
-            } else if (in->op == IR_CALL &&
-                       (in->arg_count < 0 || (in->arg_count > 0 && !in->args))) {
-                free(def_pos); free(def_block); return 0;
-            }
-            if (!ir_verify_regular_uses(fn, in, def_block, def_pos, bi, (int)ii)) {
-                free(def_pos); free(def_block); return 0;
-            }
-        }
-
-        if (bb->count > 0) {
-            const IrInst *term = &bb->insts[bb->count - 1];
-            int succs[2] = {-1, -1}, count = 0;
-            if (term->op == IR_BR) succs[count++] = term->a;
-            else if (term->op == IR_CBR) {
-                succs[count++] = term->b;
-                succs[count++] = (int)term->imm;
-            }
-            for (int s = 0; s < count; s++) {
-                const IrBlock *succ = &fn->blocks[succs[s]];
-                int found = 0;
-                for (int p = 0; p < succ->pred_count; p++)
-                    if (succ->preds[p] == bi) { found = 1; break; }
-                if (!found) { free(def_pos); free(def_block); return 0; }
-            }
-        }
-    }
-    free(def_pos);
-    free(def_block);
-    return 1;
-}
-
 /* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
 static const char *g_phys_regs[5] = {"rbx", "r12", "r13", "r14", "r15"};
 
