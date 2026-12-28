@@ -1350,6 +1350,33 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                 (in->arg_count != bb->pred_count ||
                  (in->arg_count > 0 && !in->args)))
                 ok = 0;
+
+            /* Reject missing or out-of-range operands before dominance checks. */
+            switch (in->op) {
+                case IR_COPY:
+                case IR_UNOP:
+                case IR_STORE_VAR:
+                case IR_CBR:
+                    if (in->a < 0 || in->a >= nv) ok = 0;
+                    break;
+                case IR_BINOP:
+                    if (in->a < 0 || in->a >= nv ||
+                        in->b < 0 || in->b >= nv) ok = 0;
+                    break;
+                case IR_RET:
+                    if (in->a < -1 || in->a >= nv) ok = 0;
+                    break;
+                case IR_CALL:
+                    for (int k = 0; k < in->arg_count; k++)
+                        if (in->args[k] < 0 || in->args[k] >= nv) ok = 0;
+                    break;
+                case IR_PHI:
+                    for (int k = 0; k < in->arg_count; k++)
+                        if (in->args[k] < -1 || in->args[k] >= nv) ok = 0;
+                    break;
+                default:
+                    break;
+            }
         }
     }
 
