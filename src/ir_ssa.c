@@ -1544,6 +1544,403 @@ static void ir_print_func(const IrFunc *fn) {
     printf("\n");
 }
 
+static int ir_c_scalar_type(const Type *type) {
+    return type && (type->kind == TY_I64 || type->kind == TY_BOOL);
+}
+
+static int ir_c_valid_ident(const char *name) {
+    if (!name || !((*name >= 'A' && *name <= 'Z') ||
+                   (*name >= 'a' && *name <= 'z') || *name == '_'))
+        return 0;
+    for (const char *p = name + 1; *p; p++)
+        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+              (*p >= '0' && *p <= '9') || *p == '_'))
+            return 0;
+    return 1;
+}
+
+static int ir_c_supported_expr(const Expr *expr) {
+    if (!expr) return 1;
+    switch (expr->kind) {
+        case EXPR_INT:
+        case EXPR_BOOL:
+            return ir_c_scalar_type(expr->type);
+        case EXPR_IDENT:
+            return ir_c_scalar_type(expr->type);
+        case EXPR_UNARY:
+            if (!ir_c_scalar_type(expr->type) ||
+                (expr->u.unary.op != TOK_MINUS &&
+                 expr->u.unary.op != TOK_BANG &&
+                 expr->u.unary.op != TOK_TILDE))
+                return 0;
+            return ir_c_supported_expr(expr->u.unary.rhs);
+        case EXPR_BINARY:
+            if (!ir_c_scalar_type(expr->type) ||
+                !ir_c_supported_expr(expr->u.binary.lhs) ||
+                !ir_c_supported_expr(expr->u.binary.rhs))
+                return 0;
+            switch (expr->u.binary.op) {
+                case TOK_PLUS: case TOK_MINUS: case TOK_STAR:
+                case TOK_SLASH: case TOK_PERCENT: case TOK_AMP:
+                case TOK_PIPE: case TOK_CARET: case TOK_SHL: case TOK_SHR:
+                case TOK_EQEQ: case TOK_NEQ: case TOK_LT: case TOK_LE:
+                case TOK_GT: case TOK_GE: case TOK_ANDAND: case TOK_OROR:
+                    return 1;
+                default:
+                    return 0;
+            }
+        case EXPR_CALL:
+            if (!ir_c_scalar_type(expr->type) ||
+                !expr->u.call.callee ||
+                expr->u.call.callee->kind != EXPR_IDENT)
+                return 0;
+            if (expr->u.call.resolved_name &&
+                !ir_c_valid_ident(expr->u.call.resolved_name))
+                return 0;
+            for (size_t i = 0; i < expr->u.call.arg_count; i++)
+                if (!ir_c_supported_expr(expr->u.call.args[i])) return 0;
+            return 1;
+        case EXPR_CAST:
+            return expr->u.cast.expr && ir_c_scalar_type(expr->type) &&
+                   type_equals(expr->type, expr->u.cast.expr->type) &&
+                   ir_c_supported_expr(expr->u.cast.expr);
+        case EXPR_ASSIGN:
+            if (!expr->u.assign.lhs ||
+                expr->u.assign.lhs->kind != EXPR_IDENT ||
+                !ir_c_scalar_type(expr->type) ||
+                !ir_c_supported_expr(expr->u.assign.rhs))
+                return 0;
+            return expr->u.assign.op == TOK_EQ ||
+                   expr->u.assign.op == TOK_PLUSEQ ||
+                   expr->u.assign.op == TOK_MINUSEQ ||
+                   expr->u.assign.op == TOK_STAREQ ||
+                   expr->u.assign.op == TOK_SLASHEQ;
+        default:
+            return 0;
+    }
+}
+
+static int ir_c_supported_stmt(const Stmt *stmt, const Type *return_type) {
+    if (!stmt) return 1;
+    switch (stmt->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < stmt->u.block.count; i++)
+                if (!ir_c_supported_stmt(stmt->u.block.stmts[i], return_type))
+                    return 0;
+            return 1;
+        case STMT_LET:
+            return ir_c_scalar_type(stmt->u.let.resolved_type) &&
+                   ir_c_supported_expr(stmt->u.let.init);
+        case STMT_EXPR:
+            return ir_c_supported_expr(stmt->u.expr.expr);
+        case STMT_RETURN:
+            if (!stmt->u.ret.expr) return return_type && return_type->kind == TY_VOID;
+            return ir_c_scalar_type(return_type) &&
+                   ir_c_supported_expr(stmt->u.ret.expr);
+        case STMT_IF:
+            return ir_c_supported_expr(stmt->u.ifs.cond) &&
+                   ir_c_supported_stmt(stmt->u.ifs.then_br, return_type) &&
+                   ir_c_supported_stmt(stmt->u.ifs.else_br, return_type);
+        case STMT_WHILE:
+            return ir_c_supported_expr(stmt->u.whiles.cond) &&
+                   ir_c_supported_stmt(stmt->u.whiles.body, return_type);
+        case STMT_FOR:
+            return stmt->u.fors.lo && stmt->u.fors.hi &&
+                   stmt->u.fors.lo->type && stmt->u.fors.hi->type &&
+                   stmt->u.fors.lo->type->kind == TY_I64 &&
+                   stmt->u.fors.hi->type->kind == TY_I64 &&
+                   ir_c_supported_expr(stmt->u.fors.lo) &&
+                   ir_c_supported_expr(stmt->u.fors.hi) &&
+                   ir_c_supported_stmt(stmt->u.fors.body, return_type);
+        case STMT_UNSAFE:
+            return ir_c_supported_stmt(stmt->u.unsafe_blk.body, return_type);
+        default:
+            return 0;
+    }
+}
+
+static int ir_c_add_unique_name(char ***names, size_t *count,
+                               size_t *capacity, const char *name) {
+    if (!name) return 0;
+    for (size_t i = 0; i < *count; i++)
+        if (strcmp((*names)[i], name) == 0) return 0;
+    if (*count == *capacity) {
+        *capacity = *capacity ? *capacity * 2 : 16;
+        *names = xrealloc(*names, *capacity * sizeof(**names));
+    }
+    (*names)[(*count)++] = (char *)name;
+    return 1;
+}
+
+static int ir_c_collect_names(const Stmt *stmt, char ***names,
+                              size_t *count, size_t *capacity) {
+    if (!stmt) return 1;
+    switch (stmt->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < stmt->u.block.count; i++)
+                if (!ir_c_collect_names(stmt->u.block.stmts[i], names,
+                                        count, capacity)) return 0;
+            return 1;
+        case STMT_LET:
+            return ir_c_add_unique_name(names, count, capacity,
+                                        stmt->u.let.name);
+        case STMT_IF:
+            return ir_c_collect_names(stmt->u.ifs.then_br, names, count, capacity) &&
+                   ir_c_collect_names(stmt->u.ifs.else_br, names, count, capacity);
+        case STMT_WHILE:
+            return ir_c_collect_names(stmt->u.whiles.body, names, count, capacity);
+        case STMT_FOR:
+            return ir_c_add_unique_name(names, count, capacity, stmt->u.fors.var) &&
+                   ir_c_collect_names(stmt->u.fors.body, names, count, capacity);
+        case STMT_UNSAFE:
+            return ir_c_collect_names(stmt->u.unsafe_blk.body, names,
+                                      count, capacity);
+        default:
+            return 1;
+    }
+}
+
+static int ir_c_function_supported(const FnDecl *decl) {
+    if (!decl || !decl->body || decl->is_extern || decl->impl_type)
+        return 0;
+    if ((!ir_c_scalar_type(decl->ret_type)) &&
+        (!decl->ret_type || decl->ret_type->kind != TY_VOID))
+        return 0;
+    for (size_t p = 0; p < decl->param_count; p++)
+        if (!ir_c_scalar_type(decl->params[p].resolved_type)) return 0;
+    if (!ir_c_supported_stmt(decl->body, decl->ret_type)) return 0;
+
+    char **names = NULL;
+    size_t count = 0, capacity = 0;
+    int unique = 1;
+    for (size_t p = 0; p < decl->param_count; p++)
+        if (!ir_c_add_unique_name(&names, &count, &capacity,
+                                  decl->params[p].name)) unique = 0;
+    if (unique)
+        unique = ir_c_collect_names(decl->body, &names, &count, &capacity);
+    free(names);
+    return unique;
+}
+
+static const char *ir_c_binop(TokenKind op) {
+    switch (op) {
+        case TOK_PLUS: return "+";
+        case TOK_MINUS: return "-";
+        case TOK_STAR: return "*";
+        case TOK_SLASH: return "/";
+        case TOK_PERCENT: return "%";
+        case TOK_AMP: return "&";
+        case TOK_PIPE: return "|";
+        case TOK_CARET: return "^";
+        case TOK_SHL: return "<<";
+        case TOK_SHR: return ">>";
+        case TOK_EQEQ: return "==";
+        case TOK_NEQ: return "!=";
+        case TOK_LT: return "<";
+        case TOK_LE: return "<=";
+        case TOK_GT: return ">";
+        case TOK_GE: return ">=";
+        default: return NULL;
+    }
+}
+
+static void ir_c_emit_phi_edge(FILE *out, const IrFunc *fn,
+                               int pred, int succ, const char *indent) {
+    const IrBlock *to = &fn->blocks[succ];
+    int pred_index = -1;
+    for (int p = 0; p < to->pred_count; p++)
+        if (to->preds[p] == pred) { pred_index = p; break; }
+    if (pred_index < 0) return;
+
+    for (size_t ii = 0; ii < to->count; ii++) {
+        const IrInst *phi = &to->insts[ii];
+        if (phi->op != IR_PHI) continue;
+        int arg = pred_index < phi->arg_count ? phi->args[pred_index] : -1;
+        if (arg >= 0)
+            fprintf(out, "%sptmp[%d] = v[%d];\n", indent, phi->dst, arg);
+        else
+            fprintf(out, "%sptmp[%d] = 0;\n", indent, phi->dst);
+    }
+    for (size_t ii = 0; ii < to->count; ii++) {
+        const IrInst *phi = &to->insts[ii];
+        if (phi->op == IR_PHI)
+            fprintf(out, "%sv[%d] = ptmp[%d];\n", indent, phi->dst, phi->dst);
+    }
+}
+
+static char *ir_codegen_c_body(const FnDecl *decl) {
+    if (!ir_c_function_supported(decl)) return NULL;
+
+    IrFunc fn;
+    memset(&fn, 0, sizeof(fn));
+    fn.name = decl->name;
+    fn.cur_bb = new_bb(&fn);
+    for (size_t p = 0; p < decl->param_count; p++) {
+        int value = fn.next_vreg++;
+        emit_ir(&fn, IR_PARAM, value, -1, -1, (long long)p,
+                TOK_EOF, decl->params[p].name);
+    }
+    lower_stmt(&fn, decl->body);
+    ir_pass_const_fold(&fn);
+    ir_pass_dce(&fn);
+    ir_build_cfg_dom_and_phi(&fn);
+    ir_pass_cse(&fn);
+    ir_pass_licm(&fn);
+    ir_pass_ssa_rename(&fn);
+    fn.verified = ir_verify_cfg_ssa(&fn);
+    ir_pass_graph_color_regalloc(&fn);
+    if (!fn.verified || !fn.alloc_verified) {
+        for (size_t bi = 0; bi < fn.block_count; bi++) {
+            for (size_t ii = 0; ii < fn.blocks[bi].count; ii++)
+                free(fn.blocks[bi].insts[ii].args);
+            free(fn.blocks[bi].df);
+            free(fn.blocks[bi].preds);
+            free(fn.blocks[bi].insts);
+        }
+        free(fn.vreg_color);
+        free(fn.blocks);
+        return NULL;
+    }
+
+    int nv = fn.next_vreg;
+    int supported = 1;
+    for (size_t bi = 0; bi < fn.block_count; bi++) {
+        const IrBlock *bb = &fn.blocks[bi];
+        if (bb->count == 0 ||
+            (bb->insts[bb->count - 1].op != IR_BR &&
+             bb->insts[bb->count - 1].op != IR_CBR &&
+             bb->insts[bb->count - 1].op != IR_RET)) {
+            if (decl->ret_type && decl->ret_type->kind != TY_VOID)
+                supported = 0;
+        }
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_LOAD_VAR || in->op == IR_STORE_VAR ||
+                (in->op == IR_CONST && in->sym) ||
+                (in->op == IR_CALL && (!ir_c_valid_ident(in->sym) || in->dst < 0)) ||
+                (in->op == IR_BINOP && !ir_c_binop(in->tok)) ||
+                (in->op == IR_UNOP && in->tok != TOK_MINUS &&
+                 in->tok != TOK_BANG && in->tok != TOK_TILDE))
+                supported = 0;
+        }
+    }
+    if (!supported) {
+        for (size_t bi = 0; bi < fn.block_count; bi++) {
+            for (size_t ii = 0; ii < fn.blocks[bi].count; ii++)
+                free(fn.blocks[bi].insts[ii].args);
+            free(fn.blocks[bi].df);
+            free(fn.blocks[bi].preds);
+            free(fn.blocks[bi].insts);
+        }
+        free(fn.vreg_color);
+        free(fn.blocks);
+        return NULL;
+    }
+
+    FILE *out = tmpfile();
+    if (!out) supported = 0;
+    if (supported) {
+        fprintf(out, "{\n    int64_t v[%d] = {0};\n    int64_t ptmp[%d] = {0};\n",
+                nv > 0 ? nv : 1, nv > 0 ? nv : 1);
+        fputs("    goto bb0;\n", out);
+        for (size_t bi = 0; bi < fn.block_count; bi++) {
+            const IrBlock *bb = &fn.blocks[bi];
+            fprintf(out, "bb%zu: ;\n", bi);
+            for (size_t ii = 0; ii < bb->count; ii++) {
+                const IrInst *in = &bb->insts[ii];
+                switch (in->op) {
+                    case IR_PARAM:
+                        fprintf(out, "    v[%d] = %s;\n", in->dst, in->sym);
+                        break;
+                    case IR_CONST:
+                        fprintf(out, "    v[%d] = (int64_t)UINT64_C(0x%016llx);\n",
+                                in->dst, (unsigned long long)in->imm);
+                        break;
+                    case IR_COPY:
+                        fprintf(out, "    v[%d] = v[%d];\n", in->dst, in->a);
+                        break;
+                    case IR_BINOP:
+                        fprintf(out, "    v[%d] = v[%d] %s v[%d];\n",
+                                in->dst, in->a, ir_c_binop(in->tok), in->b);
+                        break;
+                    case IR_UNOP:
+                        fprintf(out, "    v[%d] = %s v[%d];\n",
+                                in->dst, in->tok == TOK_MINUS ? "-" :
+                                         in->tok == TOK_BANG ? "!" : "~",
+                                in->a);
+                        break;
+                    case IR_CALL:
+                        fprintf(out, "    v[%d] = %s(", in->dst, in->sym);
+                        for (int k = 0; k < in->arg_count; k++) {
+                            if (k) fputs(", ", out);
+                            fprintf(out, "v[%d]", in->args[k]);
+                        }
+                        fputs(");\n", out);
+                        break;
+                    case IR_BR:
+                        ir_c_emit_phi_edge(out, &fn, (int)bi, in->a, "    ");
+                        fprintf(out, "    goto bb%d;\n", in->a);
+                        break;
+                    case IR_CBR:
+                        fprintf(out, "    if (v[%d] != 0) {\n", in->a);
+                        ir_c_emit_phi_edge(out, &fn, (int)bi, in->b, "        ");
+                        fprintf(out, "        goto bb%d;\n    } else {\n", in->b);
+                        ir_c_emit_phi_edge(out, &fn, (int)bi, (int)in->imm, "        ");
+                        fprintf(out, "        goto bb%lld;\n    }\n", in->imm);
+                        break;
+                    case IR_RET:
+                        if (in->a >= 0) fprintf(out, "    return v[%d];\n", in->a);
+                        else fputs("    return;\n", out);
+                        break;
+                    case IR_PHI:
+                    case IR_NOP:
+                        break;
+                    case IR_LOAD_VAR:
+                    case IR_STORE_VAR:
+                        supported = 0;
+                        break;
+                }
+            }
+            if (bb->count == 0 ||
+                (bb->insts[bb->count - 1].op != IR_BR &&
+                 bb->insts[bb->count - 1].op != IR_CBR &&
+                 bb->insts[bb->count - 1].op != IR_RET)) {
+                if (decl->ret_type && decl->ret_type->kind == TY_VOID)
+                    fputs("    return;\n", out);
+                else
+                    fputs("    return 0;\n", out);
+            }
+        }
+        fputs("}\n", out);
+        fflush(out);
+    }
+
+    char *body = NULL;
+    if (supported) {
+        if (fseek(out, 0, SEEK_END) == 0) {
+            long size = ftell(out);
+            if (size >= 0 && fseek(out, 0, SEEK_SET) == 0) {
+                body = xmalloc((size_t)size + 1);
+                size_t got = fread(body, 1, (size_t)size, out);
+                body[got] = '\0';
+                if (got != (size_t)size) { free(body); body = NULL; }
+            }
+        }
+    }
+    if (out) fclose(out);
+
+    for (size_t bi = 0; bi < fn.block_count; bi++) {
+        for (size_t ii = 0; ii < fn.blocks[bi].count; ii++)
+            free(fn.blocks[bi].insts[ii].args);
+        free(fn.blocks[bi].df);
+        free(fn.blocks[bi].preds);
+        free(fn.blocks[bi].insts);
+    }
+    free(fn.vreg_color);
+    free(fn.blocks);
+    return body;
+}
+
 int ir_dump_program(const Program *prog) {
     int all_verified = 1;
     const char *leaf_names[64];
