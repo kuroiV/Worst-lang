@@ -901,7 +901,7 @@ finally:
 
 print("\n=== 17. SSA CFG larger than 64 blocks ===")
 ssa_large_source = "module main;\nfn main() -> i64 {\n    let mut x: i64 = 0;\n"
-for _ in range(70):
+for _ in range(300):
     ssa_large_source += "    if 1 == 1 { x = x + 1; }\n"
 ssa_large_source += "    return x;\n}\n"
 with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
@@ -917,9 +917,9 @@ try:
     phi_count = int(phi_match.group(1)) if phi_match else 0
     phi_lines = [line for line in res.stdout.splitlines() if " = phi @x." in line]
     if (res.returncode == 0 and "verify=ok" in header and
-            "alloc=ok" in header and block_count > 64 and phi_count >= 70 and
-            len(phi_lines) >= 70 and all("undef" not in line for line in phi_lines)):
-        ok("ssa_cfg_over_64_blocks_and_dynamic_phi_operands")
+            "alloc=ok" in header and block_count > 64 and phi_count >= 300 and
+            len(phi_lines) >= 300 and all("undef" not in line for line in phi_lines)):
+        ok("ssa_deep_cfg_iterative_ssa_renaming")
     else:
         fail("ssa_cfg_over_64_blocks_and_dynamic_phi_operands",
              f"rc={res.returncode} blocks={block_count} phis={phi_count} "
