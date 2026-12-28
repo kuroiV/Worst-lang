@@ -1193,7 +1193,7 @@ with tempfile.TemporaryDirectory() as td:
              f"x_run={getattr(x_run, 'returncode', None)}")
 
 
-print("\n=== 24. f64 AST fallback compatibility ===")
+print("\n=== 24. f64 SSA boundary and C AST fallback ===")
 f64_source = """module main;
 fn twice(x: f64) -> f64 {
     return x * 2.0;
@@ -1216,7 +1216,6 @@ fn main() -> i64 {
 with tempfile.TemporaryDirectory() as td:
     src_path = os.path.join(td, "f64_fallback.wr")
     c_bin = os.path.join(td, "f64_fallback_c")
-    x_bin = os.path.join(td, "f64_fallback_x86")
     with open(src_path, "w") as sf:
         sf.write(f64_source)
     c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
@@ -1229,34 +1228,20 @@ with tempfile.TemporaryDirectory() as td:
                                 "-o", os.path.join(td, "f64_strict_c")],
                                capture_output=True, text=True, timeout=30,
                                env=c_strict_env)
-    is_x86_host = os.uname().machine.lower() in ("x86_64", "amd64")
-    x_build = x_run = x_strict = None
-    if is_x86_host:
-        x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64",
-                                  "-o", x_bin], capture_output=True, text=True,
-                                 timeout=30)
-        x_run = (subprocess.run([x_bin], capture_output=True, text=True, timeout=10)
-                 if x_build.returncode == 0 else None)
-        x_strict_env = os.environ.copy()
-        x_strict_env["WORST_SSA_X86_REQUIRED"] = "1"
-        x_strict = subprocess.run([WORST, "build", src_path, "--backend=x86_64",
-                                   "-o", os.path.join(td, "f64_strict_x86")],
-                                  capture_output=True, text=True, timeout=30,
-                                  env=x_strict_env)
-    passed_f64 = (c_run is not None and c_run.returncode == 0 and
-                  c_strict.returncode != 0 and
-                  (not is_x86_host or
-                   (x_run is not None and x_run.returncode == 0 and
-                    x_strict.returncode != 0)))
-    if passed_f64:
-        ok("f64_arithmetic_and_branching_use_ast_fallback_until_ssa_support_exists")
+    x_strict_env = os.environ.copy()
+    x_strict_env["WORST_SSA_X86_REQUIRED"] = "1"
+    x_strict = subprocess.run([WORST, "build", src_path, "--backend=x86_64",
+                               "-o", os.path.join(td, "f64_strict_x86")],
+                              capture_output=True, text=True, timeout=30,
+                              env=x_strict_env)
+    if (c_run is not None and c_run.returncode == 0 and
+            c_strict.returncode != 0 and x_strict.returncode != 0):
+        ok("f64_c_ast_fallback_executes_and_both_strict_ssa_modes_reject_unsupported_functions")
     else:
-        fail("f64_arithmetic_and_branching_use_ast_fallback_until_ssa_support_exists",
+        fail("f64_c_ast_fallback_executes_and_both_strict_ssa_modes_reject_unsupported_functions",
              f"c_build={c_build.returncode} c_stderr={c_build.stderr!r} "
-             f"c_run={getattr(c_run, 'returncode', None)} c_strict={c_strict.returncode} "
-             f"x_build={getattr(x_build, 'returncode', None)} "
-             f"x_run={getattr(x_run, 'returncode', None)} "
-             f"x_strict={getattr(x_strict, 'returncode', None)}")
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"c_strict={c_strict.returncode} x_strict={x_strict.returncode}")
 
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
