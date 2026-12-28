@@ -783,7 +783,7 @@ try:
     blocks = {}
     current = None
     for line in res.stdout.splitlines():
-        match = re.match(r"\\s*bb(\\d+):", line)
+        match = re.match(r"\s*bb(\d+):", line)
         if match:
             current = int(match.group(1))
             blocks[current] = []
