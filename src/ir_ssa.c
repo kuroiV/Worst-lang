@@ -1303,9 +1303,32 @@ static void ir_mark_inline_sites(IrFunc *fn, const char **leaf_names, int leaf_c
 
 static int ir_verify_cfg_ssa(const IrFunc *fn) {
     int ok = 1;
+    if (!fn || fn->next_vreg < 0 || fn->block_count == 0 ||
+        fn->block_count > (size_t)INT_MAX || !fn->blocks ||
+        fn->block_count > fn->block_cap)
+        return 0;
+
+    /* Validate container invariants before any verifier traversal or allocation. */
+    for (size_t bi = 0; bi < fn->block_count; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        if (bb->count > bb->cap || (bb->count > 0 && !bb->insts) ||
+            bb->pred_count < 0 || bb->pred_count > bb->pred_cap ||
+            (bb->pred_count > 0 && !bb->preds))
+            return 0;
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op < IR_CONST || in->op > IR_NOP)
+                return 0;
+            if ((in->op == IR_CALL || in->op == IR_PHI) &&
+                (in->arg_count < 0 ||
+                 (in->arg_count > 0 && !in->args)))
+                return 0;
+        }
+    }
+
     int nv = fn->next_vreg;
     int nb = (int)fn->block_count;
-    if (nb <= 0 || fn->blocks[0].idom != 0) return 0;
+    if (fn->blocks[0].idom != 0) return 0;
 
     int *def_block = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
     int *def_pos = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
