@@ -1220,7 +1220,7 @@ static void ir_print_func(const IrFunc *fn) {
             if (fn->blocks[bi].insts[ii].op != IR_NOP) live++;
         }
     }
-    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d verify=%s alloc=%s\\n",
+    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d verify=%s alloc=%s\n",
            fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills, fn->verified ? "ok" : "failed", fn->alloc_verified ? "ok" : "failed");
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         const IrBlock *bb = &fn->blocks[bi];
@@ -1314,7 +1314,7 @@ int ir_dump_program(const Program *prog) {
         ir_pass_ssa_rename(&fn);
         fn.verified = ir_verify_cfg_ssa(&fn);
         if (!fn.verified)
-            fprintf(stderr, "worst: IR verifier failed in function %s\\n", fn.name);
+            fprintf(stderr, "worst: IR verifier failed in function %s\n", fn.name);
         ir_pass_graph_color_regalloc(&fn);
         if (!fn.verified || !fn.alloc_verified) all_verified = 0;
         ir_print_func(&fn);
