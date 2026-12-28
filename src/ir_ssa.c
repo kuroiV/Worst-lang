@@ -437,17 +437,16 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     int nb = (int)fn->block_count;
     if (nb <= 0) return;
 
-    /* 1. Collect predecessor edges */
+    /* 1. Collect predecessor edges from each block's actual terminator. */
     for (int bi = 0; bi < nb; bi++) {
         IrBlock *bb = &fn->blocks[bi];
-        for (size_t ii = 0; ii < bb->count; ii++) {
-            IrInst *in = &bb->insts[ii];
-            if (in->op == IR_BR && in->a >= 0 && in->a < nb) {
-                add_pred(&fn->blocks[in->a], bi);
-            } else if (in->op == IR_CBR) {
-                if (in->b >= 0 && in->b < nb) add_pred(&fn->blocks[in->b], bi);
-                if (in->imm >= 0 && in->imm < nb) add_pred(&fn->blocks[in->imm], bi);
-            }
+        if (bb->count == 0) continue;
+        IrInst *term = &bb->insts[bb->count - 1];
+        if (term->op == IR_BR && term->a >= 0 && term->a < nb) {
+            add_pred(&fn->blocks[term->a], bi);
+        } else if (term->op == IR_CBR) {
+            if (term->b >= 0 && term->b < nb) add_pred(&fn->blocks[term->b], bi);
+            if (term->imm >= 0 && term->imm < nb) add_pred(&fn->blocks[term->imm], bi);
         }
     }
 
