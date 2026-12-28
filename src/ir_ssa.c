@@ -105,6 +105,8 @@ static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm
     return in;
 }
 
+static int ir_current_block_terminated(const IrFunc *fn);
+
 static int lower_expr(IrFunc *fn, const Expr *e) {
     if (!e) return -1;
     switch (e->kind) {
