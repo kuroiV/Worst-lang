@@ -876,6 +876,7 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     uint64_t *def = xcalloc(block_words, sizeof(uint64_t));
     uint64_t *live_in = xcalloc(block_words, sizeof(uint64_t));
     uint64_t *live_out = xcalloc(block_words, sizeof(uint64_t));
+    uint64_t *active_bits = xcalloc(words, sizeof(uint64_t));
 
     for (int bi = 0; bi < nb; bi++) {
         uint64_t *block_use = &use[(size_t)bi * words];
@@ -885,7 +886,11 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
             IrInst *in = &bb->insts[ii];
             if (in->op == IR_NOP) continue;
             ir_collect_uses(in, block_use, block_def, nv);
-            if (in->dst >= 0 && in->dst < nv) ir_bit_set(block_def, in->dst);
+            ir_collect_uses(in, active_bits, NULL, nv);
+            if (in->dst >= 0 && in->dst < nv) {
+                ir_bit_set(block_def, in->dst);
+                ir_bit_set(active_bits, in->dst);
+            }
         }
     }
 
@@ -957,6 +962,7 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     int max_color = -1;
     int spills = 0;
     for (int i = 0; i < nv; i++) {
+        if (!ir_bit_test(active_bits, i)) continue;
         unsigned char used_colors[5] = {0, 0, 0, 0, 0};
         const uint64_t *edges = &interference[(size_t)i * words];
         for (int j = 0; j < i; j++) {
@@ -979,6 +985,7 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     fn->regs_used = max_color + 1;
     fn->spills = spills;
     free(live);
+    free(active_bits);
     free(interference);
     free(next_out);
     free(next_in);
