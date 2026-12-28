@@ -1094,6 +1094,16 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
         if (ir_bit_test(active_bits, i)) active_count++;
 
     unsigned char *colored = xcalloc((size_t)nv, 1);
+    unsigned char *saturation_masks = xcalloc((size_t)nv, 1);
+    int *degrees = xcalloc((size_t)nv, sizeof(int));
+    for (int i = 0; i < nv; i++) {
+        if (!ir_bit_test(active_bits, i)) continue;
+        const uint64_t *edges = &interference[(size_t)i * words];
+        for (int j = 0; j < nv; j++)
+            if (j != i && ir_bit_test(active_bits, j) && ir_bit_test(edges, j))
+                degrees[i]++;
+    }
+
     int max_color = -1;
     int spills = 0;
     for (int remaining = active_count; remaining > 0; remaining--) {
@@ -1104,39 +1114,24 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
         /* DSATUR ordering: color the most constrained value first. */
         for (int i = 0; i < nv; i++) {
             if (!ir_bit_test(active_bits, i) || colored[i]) continue;
-            const uint64_t *edges = &interference[(size_t)i * words];
-            unsigned char neighbor_colors = 0;
-            int degree = 0;
-            for (int j = 0; j < nv; j++) {
-                if (j == i || !ir_bit_test(active_bits, j) ||
-                    !ir_bit_test(edges, j)) continue;
-                if (!colored[j]) degree++;
-                else if (fn->vreg_color[j] >= 0 && fn->vreg_color[j] < 5)
-                    neighbor_colors |= (unsigned char)(1u << fn->vreg_color[j]);
-            }
+            unsigned char mask = saturation_masks[i];
             int saturation = 0;
-            for (unsigned char mask = neighbor_colors; mask; mask &= (unsigned char)(mask - 1))
-                saturation++;
+            while (mask) { mask &= (unsigned char)(mask - 1); saturation++; }
             if (saturation > best_saturation ||
-                (saturation == best_saturation && degree > best_degree)) {
+                (saturation == best_saturation && degrees[i] > best_degree)) {
                 best = i;
                 best_saturation = saturation;
-                best_degree = degree;
+                best_degree = degrees[i];
             }
         }
 
         if (best < 0) break;
-        unsigned char used_colors[5] = {0, 0, 0, 0, 0};
-        const uint64_t *edges = &interference[(size_t)best * words];
-        for (int j = 0; j < nv; j++) {
-            if (j == best || !ir_bit_test(edges, j)) continue;
-            int color = fn->vreg_color[j];
-            if (color >= 0 && color < 5) used_colors[color] = 1;
-        }
-
         int chosen = -1;
         for (int color = 0; color < 5; color++)
-            if (!used_colors[color]) { chosen = color; break; }
+            if (!(saturation_masks[best] & (unsigned char)(1u << color))) {
+                chosen = color;
+                break;
+            }
         if (chosen >= 0) {
             fn->vreg_color[best] = chosen;
             if (chosen > max_color) max_color = chosen;
@@ -1145,7 +1140,18 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
             spills++;
         }
         colored[best] = 1;
+
+        const uint64_t *edges = &interference[(size_t)best * words];
+        for (int j = 0; j < nv; j++) {
+            if (j == best || colored[j] || !ir_bit_test(active_bits, j) ||
+                !ir_bit_test(edges, j)) continue;
+            if (chosen >= 0)
+                saturation_masks[j] |= (unsigned char)(1u << chosen);
+            if (degrees[j] > 0) degrees[j]--;
+        }
     }
+    free(degrees);
+    free(saturation_masks);
     free(colored);
 
     fn->regs_used = max_color + 1;
