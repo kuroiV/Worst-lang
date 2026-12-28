@@ -61,6 +61,7 @@ typedef struct {
     int cse_elim;
     int inline_sites;
     int is_inline_leaf;
+    int verified;
     int *vreg_color;
 } IrFunc;
 
@@ -775,6 +776,52 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
     free(current);
     free(names);
 }
+/* Verify structural CFG and SSA invariants before reporting the IR. */
+static int ir_verify_cfg_ssa(const IrFunc *fn) {
+    int nb = (int)fn->block_count;
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        for (int p = 0; p < bb->pred_count; p++) {
+            int pred = bb->preds[p];
+            if (pred < 0 || pred >= nb || fn->blocks[pred].count == 0) return 0;
+            const IrInst *term = &fn->blocks[pred].insts[fn->blocks[pred].count - 1];
+            int reaches = (term->op == IR_BR && term->a == bi) ||
+                          (term->op == IR_CBR && (term->b == bi || term->imm == bi));
+            if (!reaches) return 0;
+            for (int q = p + 1; q < bb->pred_count; q++)
+                if (bb->preds[q] == pred) return 0;
+        }
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_BR && (in->a < 0 || in->a >= nb)) return 0;
+            if (in->op == IR_CBR &&
+                (in->b < 0 || in->b >= nb || in->imm < 0 || in->imm >= nb)) return 0;
+            if (in->op == IR_PHI &&
+                (in->arg_count != bb->pred_count ||
+                 (in->arg_count > 0 && !in->args))) return 0;
+            if (in->op == IR_CALL &&
+                (in->arg_count < 0 || (in->arg_count > 0 && !in->args))) return 0;
+        }
+        if (bb->count > 0) {
+            const IrInst *term = &bb->insts[bb->count - 1];
+            int succs[2] = {-1, -1}, count = 0;
+            if (term->op == IR_BR) succs[count++] = term->a;
+            else if (term->op == IR_CBR) {
+                succs[count++] = term->b;
+                succs[count++] = (int)term->imm;
+            }
+            for (int s = 0; s < count; s++) {
+                const IrBlock *succ = &fn->blocks[succs[s]];
+                int found = 0;
+                for (int p = 0; p < succ->pred_count; p++)
+                    if (succ->preds[p] == bi) { found = 1; break; }
+                if (!found) return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 /* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
 static const char *g_phys_regs[5] = {"rbx", "r12", "r13", "r14", "r15"};
 
@@ -996,8 +1043,8 @@ static void ir_print_func(const IrFunc *fn) {
             if (fn->blocks[bi].insts[ii].op != IR_NOP) live++;
         }
     }
-    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d\n",
-           fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills);
+    printf("fn @%s  ; blocks=%zu insts=%zu phis=%d folded=%d dce=%d licm=%d cse=%d inline_leaf=%d inline_sites=%d regs=%d spills=%d verify=%s\\n",
+           fn->name, fn->block_count, live, fn->phis_inserted, fn->folded, fn->dce_removed, fn->licm_hoisted, fn->cse_elim, fn->is_inline_leaf, fn->inline_sites, fn->regs_used, fn->spills, fn->verified ? "ok" : "failed");
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         const IrBlock *bb = &fn->blocks[bi];
         printf("  bb%d:  ; idom=bb%d preds=[", bb->id, bb->idom >= 0 ? bb->idom : 0);
@@ -1087,6 +1134,9 @@ void ir_dump_program(const Program *prog) {
         }
         ir_mark_inline_sites(&fn, leaf_names, leaf_count);
         ir_pass_ssa_rename(&fn);
+        fn.verified = ir_verify_cfg_ssa(&fn);
+        if (!fn.verified)
+            fprintf(stderr, "worst: IR verifier failed in function %s\\n", fn.name);
         ir_pass_graph_color_regalloc(&fn);
         ir_print_func(&fn);
         free(fn.vreg_color);
