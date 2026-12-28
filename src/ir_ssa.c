@@ -977,7 +977,10 @@ static void ir_collect_uses(const IrInst *in, uint64_t *set,
 static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     int nv = fn->next_vreg;
     int nb = (int)fn->block_count;
-    if (nv <= 0 || nb <= 0) return;
+    if (nv <= 0 || nb <= 0) {
+        fn->alloc_verified = 1;
+        return;
+    }
 
     size_t words = ((size_t)nv + 63u) / 64u;
     size_t block_words = (size_t)nb * words;
