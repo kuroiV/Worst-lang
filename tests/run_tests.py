@@ -921,7 +921,7 @@ try:
             len(phi_lines) >= 300 and all("undef" not in line for line in phi_lines)):
         ok("ssa_deep_cfg_iterative_ssa_renaming")
     else:
-        fail("ssa_cfg_over_64_blocks_and_dynamic_phi_operands",
+        fail("ssa_deep_cfg_iterative_ssa_renaming",
              f"rc={res.returncode} blocks={block_count} phis={phi_count} "
              f"phi_lines={len(phi_lines)} stderr={res.stderr!r}")
 finally:
