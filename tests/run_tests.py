@@ -1035,5 +1035,64 @@ else:
     fail("ir_arithmetic_fixture_has_verified_loop_and_short_circuit_ssa",
          f"rc={res.returncode} headers={fn_headers!r} stdout={res.stdout!r} stderr={res.stderr!r}")
 
+
+
+print("\n=== 22. Production C backend executes verified SSA functions ===")
+ssa_c_source = """module main;
+fn choose(x: i64) -> i64 {
+    let mut value: i64 = 1;
+    if x > 0 {
+        value = 2;
+    } else {
+        value = 3;
+    }
+    return value;
+}
+fn sum_to(n: i64) -> i64 {
+    let mut sum: i64 = 0;
+    for i in 0..n {
+        sum += i;
+    }
+    return sum;
+}
+fn main() -> i64 {
+    let a: i64 = sum_to(5);
+    let b: i64 = choose(1);
+    if a == 10 && b == 2 {
+        return 0;
+    }
+    return 1;
+}
+"""
+with tempfile.TemporaryDirectory() as td:
+    src_path = os.path.join(td, "ssa_backend.wr")
+    c_bin = os.path.join(td, "ssa_backend_c")
+    x86_bin = os.path.join(td, "ssa_backend_x86")
+    with open(src_path, "w") as sf:
+        sf.write(ssa_c_source)
+    strict_env = os.environ.copy()
+    strict_env["WORST_SSA_C_REQUIRED"] = "1"
+    c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
+                             capture_output=True, text=True, timeout=20, env=strict_env)
+    if c_build.returncode == 0:
+        c_run = subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
+    else:
+        c_run = None
+    x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
+                             capture_output=True, text=True, timeout=20)
+    if x_build.returncode == 0:
+        x_run = subprocess.run([x86_bin], capture_output=True, text=True, timeout=10)
+    else:
+        x_run = None
+    if (c_run is not None and c_run.returncode == 0 and
+            x_run is not None and x_run.returncode == 0):
+        ok("production_c_backend_executes_ssa_control_flow_and_matches_x86")
+    else:
+        fail("production_c_backend_executes_ssa_control_flow_and_matches_x86",
+             f"c_build={c_build.returncode} c_stdout={c_build.stdout!r} c_stderr={c_build.stderr!r} "
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"x_build={x_build.returncode} x_stdout={x_build.stdout!r} "
+             f"x_stderr={x_build.stderr!r} x_run={getattr(x_run, 'returncode', None)}")
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
