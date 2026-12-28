@@ -7,6 +7,7 @@
 
 typedef enum {
     IR_CONST,
+    IR_PARAM,
     IR_COPY,
     IR_BINOP,
     IR_UNOP,
@@ -764,7 +765,10 @@ static void ir_ssa_process_block(IrFunc *fn, int bb_id,
         if (!in->sym) continue;
         int idx = ir_ssa_symbol_index(names, nsym, in->sym);
         if (idx < 0) continue;
-        if (in->op == IR_STORE_VAR && in->a >= 0) {
+        if (in->op == IR_PARAM && in->dst >= 0) {
+            current[idx] = in->dst;
+            in->ssa_ver = ++versions[idx];
+        } else if (in->op == IR_STORE_VAR && in->a >= 0) {
             current[idx] = in->a;
             in->ssa_ver = ++versions[idx];
             in->op = IR_NOP;
@@ -860,8 +864,8 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
     for (size_t bi = 0; bi < fn->block_count; bi++)
         for (size_t ii = 0; ii < fn->blocks[bi].count; ii++) {
             IrInst *in = &fn->blocks[bi].insts[ii];
-            if (in->sym && (in->op == IR_PHI || in->op == IR_STORE_VAR ||
-                            in->op == IR_LOAD_VAR) &&
+            if (in->sym && (in->op == IR_PHI || in->op == IR_PARAM ||
+                            in->op == IR_STORE_VAR || in->op == IR_LOAD_VAR) &&
                 strcmp(in->sym, "<mem>") != 0)
                 symbol_capacity++;
         }
@@ -873,8 +877,8 @@ static void ir_pass_ssa_rename(IrFunc *fn) {
         IrBlock *bb = &fn->blocks[bi];
         for (size_t ii = 0; ii < bb->count; ii++) {
             IrInst *in = &bb->insts[ii];
-            if (!in->sym || (in->op != IR_PHI && in->op != IR_STORE_VAR &&
-                             in->op != IR_LOAD_VAR)) continue;
+            if (!in->sym || (in->op != IR_PHI && in->op != IR_PARAM &&
+                             in->op != IR_STORE_VAR && in->op != IR_LOAD_VAR)) continue;
             if (ir_ssa_symbol_index(names, nsym, in->sym) < 0 &&
                 strcmp(in->sym, "<mem>") != 0)
                 names[nsym++] = in->sym;
@@ -1476,6 +1480,10 @@ static void ir_print_func(const IrFunc *fn) {
         for (size_t ii = 0; ii < bb->count; ii++) {
             const IrInst *in = &bb->insts[ii];
             switch (in->op) {
+                case IR_PARAM:
+                    printf("    %%v%d = param %lld @%s\n", in->dst, in->imm,
+                           in->sym ? in->sym : "?");
+                    break;
                 case IR_CONST:
                     if (in->sym && strcmp(in->sym, "<f64>") == 0)
                         printf("    %%v%d = fconst 0x%016llx\n", in->dst,
@@ -1547,6 +1555,11 @@ int ir_dump_program(const Program *prog) {
         memset(&fn, 0, sizeof(fn));
         fn.name = d->name;
         fn.cur_bb = new_bb(&fn);
+        for (size_t p = 0; p < d->param_count; p++) {
+            int value = fn.next_vreg++;
+            emit_ir(&fn, IR_PARAM, value, -1, -1, (long long)p,
+                    TOK_EOF, d->params[p].name);
+        }
         lower_stmt(&fn, d->body);
         ir_pass_const_fold(&fn);
         ir_pass_dce(&fn);
