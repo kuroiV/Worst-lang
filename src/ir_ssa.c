@@ -1289,7 +1289,8 @@ static void ir_print_func(const IrFunc *fn) {
     printf("\n");
 }
 
-void ir_dump_program(const Program *prog) {
+int ir_dump_program(const Program *prog) {
+    int all_verified = 1;
     const char *leaf_names[64];
     int leaf_count = 0;
     for (size_t i = 0; i < prog->fn_count; i++) {
@@ -1315,6 +1316,7 @@ void ir_dump_program(const Program *prog) {
         if (!fn.verified)
             fprintf(stderr, "worst: IR verifier failed in function %s\\n", fn.name);
         ir_pass_graph_color_regalloc(&fn);
+        if (!fn.verified || !fn.alloc_verified) all_verified = 0;
         ir_print_func(&fn);
         free(fn.vreg_color);
         for (size_t bi = 0; bi < fn.block_count; bi++) {
@@ -1326,4 +1328,5 @@ void ir_dump_program(const Program *prog) {
         }
         free(fn.blocks);
     }
+    return all_verified;
 }
