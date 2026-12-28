@@ -267,7 +267,9 @@ tests/pass/   Executable conformance programs
 tests/fail/   Programs that must be rejected by semantic/lexer checks
 tools/        Experimental LSP and developer utilities
 benchmarks/   Benchmark inputs, harness, and recorded measurements
-docs/         Language spec, memory model, bootstrap, roadmap, reports
+docs/         Language guides, specs, releases, and engineering reports
+docs/releases/ Version changelogs and release notes
+docs/reports/  Historical audits and development reports
 assets/       Project banner and artwork
 ```
 
@@ -279,7 +281,9 @@ The most important design documents are deliberately candid about incomplete gua
 - [Memory model and adversarial audit](docs/MEMORY_MODEL.md) — exactly what ownership and borrow analysis does and does not cover.
 - [Bootstrap and self-hosting](docs/BOOTSTRAP.md) — Stage 0 implementation and the planned Stage 1/Stage 2 path.
 - [Benchmark report](docs/BENCHMARK_REPORT.md) — methodology and recorded measurements.
-- [Development changelog](CHANGELOG_0.2.0_DEV.md) — implementation notes and explicit non-goals.
+- [Development changelog](docs/releases/CHANGELOG_0.2.0_DEV.md) — implementation notes and explicit non-goals.
+
+- [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
 
 ## Contributing
 
