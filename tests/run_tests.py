@@ -924,5 +924,34 @@ finally:
     os.unlink(ssa_large_path)
 
 
+print("\\n=== 18. SSA with more than 64 distinct variables ===")
+ssa_many_vars = ["module main;", "fn main() -> i64 {"]
+for n in range(70):
+    ssa_many_vars.append(f"    let mut v{n}: i64 = 0;")
+for n in range(70):
+    ssa_many_vars.append(f"    if 1 == 1 {{ v{n} = v{n} + 1; }}")
+ssa_many_vars.append("    return " + " + ".join(f"v{n}" for n in range(70)) + ";")
+ssa_many_vars.append("}")
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write("\\n".join(ssa_many_vars) + "\\n")
+    ssa_many_vars_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_many_vars_path],
+                         capture_output=True, text=True, timeout=15)
+    header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
+    phi_match = re.search(r"phis=(\\d+)", header)
+    phi_count = int(phi_match.group(1)) if phi_match else 0
+    phi_lines = [line for line in res.stdout.splitlines() if " = phi @v" in line]
+    if (res.returncode == 0 and phi_count >= 70 and len(phi_lines) >= 70 and
+            all("undef" not in line for line in phi_lines)):
+        ok("ssa_more_than_64_distinct_variables")
+    else:
+        fail("ssa_more_than_64_distinct_variables",
+             f"rc={res.returncode} phis={phi_count} phi_lines={len(phi_lines)} "
+             f"stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_many_vars_path)
+
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
