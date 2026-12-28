@@ -742,8 +742,8 @@ overflow_ir_cases = [
     ("ir_add_signed_overflow", "9223372036854775807 + 1", "add"),
     ("ir_sub_signed_overflow", "0 - 9223372036854775807 - 2", "sub"),
     ("ir_mul_signed_overflow", "9223372036854775807 * 2", "mul"),
-    ("ir_div_min_by_negative_one", "(0 - 9223372036854775807 - 1) / -1", "sdiv"),
-    ("ir_mod_min_by_negative_one", "(0 - 9223372036854775807 - 1) % -1", "srem"),
+    ("ir_div_min_by_negative_one", "(0 - 9223372036854775807 - 1) / (0 - 2 + 1)", "sdiv"),
+    ("ir_mod_min_by_negative_one", "(0 - 9223372036854775807 - 1) % (0 - 2 + 1)", "srem"),
 ]
 for label, expression, expected_op in overflow_ir_cases:
     source = f"module main; fn main() -> i64 {{ return {expression}; }}"
