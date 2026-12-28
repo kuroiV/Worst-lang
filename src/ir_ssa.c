@@ -825,79 +825,168 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
 /* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
 static const char *g_phys_regs[5] = {"rbx", "r12", "r13", "r14", "r15"};
 
+static int ir_bit_test(const uint64_t *bits, int reg) {
+    return (int)((bits[(size_t)reg / 64u] >> ((unsigned)reg % 64u)) & 1u);
+}
+
+static void ir_bit_set(uint64_t *bits, int reg) {
+    bits[(size_t)reg / 64u] |= UINT64_C(1) << ((unsigned)reg % 64u);
+}
+
+static void ir_mark_use(uint64_t *set, const uint64_t *defined, int reg, int nv) {
+    if (reg < 0 || reg >= nv) return;
+    if (!defined || !ir_bit_test(defined, reg)) ir_bit_set(set, reg);
+}
+
+static void ir_collect_uses(const IrInst *in, uint64_t *set,
+                            const uint64_t *defined, int nv) {
+    switch (in->op) {
+        case IR_COPY:
+        case IR_UNOP:
+        case IR_STORE_VAR:
+        case IR_CBR:
+        case IR_RET:
+            ir_mark_use(set, defined, in->a, nv);
+            break;
+        case IR_BINOP:
+            ir_mark_use(set, defined, in->a, nv);
+            ir_mark_use(set, defined, in->b, nv);
+            break;
+        case IR_CALL:
+        case IR_PHI:
+            for (int k = 0; k < in->arg_count; k++)
+                ir_mark_use(set, defined, in->args[k], nv);
+            break;
+        default:
+            break;
+    }
+}
+
+/* CFG-aware liveness and interference-based greedy coloring.
+ * PHI operands are conservatively treated as block uses; this can increase
+ * spills, but it cannot incorrectly reuse a register across a live value. */
 static void ir_pass_graph_color_regalloc(IrFunc *fn) {
     int nv = fn->next_vreg;
-    if (nv <= 0) return;
-    int *start = xmalloc((size_t)nv * sizeof(int));
-    int *end = xmalloc((size_t)nv * sizeof(int));
-    fn->vreg_color = xmalloc((size_t)nv * sizeof(int));
-    for (int i = 0; i < nv; i++) { start[i] = -1; end[i] = -1; fn->vreg_color[i] = -1; }
+    int nb = (int)fn->block_count;
+    if (nv <= 0 || nb <= 0) return;
 
-    int pos = 0;
-    for (size_t bi = 0; bi < fn->block_count; bi++) {
+    size_t words = ((size_t)nv + 63u) / 64u;
+    size_t block_words = (size_t)nb * words;
+    uint64_t *use = xcalloc(block_words, sizeof(uint64_t));
+    uint64_t *def = xcalloc(block_words, sizeof(uint64_t));
+    uint64_t *live_in = xcalloc(block_words, sizeof(uint64_t));
+    uint64_t *live_out = xcalloc(block_words, sizeof(uint64_t));
+
+    for (int bi = 0; bi < nb; bi++) {
+        uint64_t *block_use = &use[(size_t)bi * words];
+        uint64_t *block_def = &def[(size_t)bi * words];
         IrBlock *bb = &fn->blocks[bi];
         for (size_t ii = 0; ii < bb->count; ii++) {
             IrInst *in = &bb->insts[ii];
             if (in->op == IR_NOP) continue;
-            if (in->dst >= 0 && in->dst < nv) {
-                if (start[in->dst] < 0) start[in->dst] = pos;
-                if (pos > end[in->dst]) end[in->dst] = pos;
-            }
-            if (in->op == IR_BINOP || in->op == IR_UNOP || in->op == IR_COPY ||
-                in->op == IR_STORE_VAR || in->op == IR_CBR || in->op == IR_RET) {
-                if (in->a >= 0 && in->a < nv) {
-                    if (start[in->a] < 0) start[in->a] = pos;
-                    if (pos > end[in->a]) end[in->a] = pos;
-                }
-                if (in->op == IR_BINOP && in->b >= 0 && in->b < nv) {
-                    if (start[in->b] < 0) start[in->b] = pos;
-                    if (pos > end[in->b]) end[in->b] = pos;
-                }
-            } else if (in->op == IR_CALL) {
-                int ac = in->arg_count;
-                for (int k = 0; k < ac; k++) {
-                    int r = in->args[k];
-                    if (r >= 0 && r < nv) {
-                        if (start[r] < 0) start[r] = pos;
-                        if (pos > end[r]) end[r] = pos;
-                    }
-                }
-            }
-            pos++;
+            ir_collect_uses(in, block_use, block_def, nv);
+            if (in->dst >= 0 && in->dst < nv) ir_bit_set(block_def, in->dst);
         }
     }
 
+    uint64_t *next_in = xmalloc(words * sizeof(uint64_t));
+    uint64_t *next_out = xmalloc(words * sizeof(uint64_t));
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int bi = nb - 1; bi >= 0; bi--) {
+            memset(next_out, 0, words * sizeof(uint64_t));
+            IrBlock *bb = &fn->blocks[bi];
+            if (bb->count > 0) {
+                IrInst *term = &bb->insts[bb->count - 1];
+                int succs[2] = {-1, -1}, count = 0;
+                if (term->op == IR_BR) succs[count++] = term->a;
+                else if (term->op == IR_CBR) {
+                    succs[count++] = term->b;
+                    succs[count++] = (int)term->imm;
+                }
+                for (int s = 0; s < count; s++) {
+                    int succ = succs[s];
+                    if (succ < 0 || succ >= nb) continue;
+                    const uint64_t *succ_in = &live_in[(size_t)succ * words];
+                    for (size_t w = 0; w < words; w++) next_out[w] |= succ_in[w];
+                }
+            }
+
+            const uint64_t *block_use = &use[(size_t)bi * words];
+            const uint64_t *block_def = &def[(size_t)bi * words];
+            for (size_t w = 0; w < words; w++)
+                next_in[w] = block_use[w] | (next_out[w] & ~block_def[w]);
+
+            uint64_t *out_row = &live_out[(size_t)bi * words];
+            uint64_t *in_row = &live_in[(size_t)bi * words];
+            if (memcmp(out_row, next_out, words * sizeof(uint64_t)) != 0 ||
+                memcmp(in_row, next_in, words * sizeof(uint64_t)) != 0) {
+                memcpy(out_row, next_out, words * sizeof(uint64_t));
+                memcpy(in_row, next_in, words * sizeof(uint64_t));
+                changed = 1;
+            }
+        }
+    }
+
+    uint64_t *interference = xcalloc((size_t)nv * words, sizeof(uint64_t));
+    uint64_t *live = xmalloc(words * sizeof(uint64_t));
+    for (int bi = 0; bi < nb; bi++) {
+        memcpy(live, &live_out[(size_t)bi * words], words * sizeof(uint64_t));
+        IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = bb->count; ii > 0; ii--) {
+            IrInst *in = &bb->insts[ii - 1];
+            if (in->op == IR_NOP) continue;
+            int dst = in->dst;
+            if (dst >= 0 && dst < nv) {
+                uint64_t *edges = &interference[(size_t)dst * words];
+                for (int r = 0; r < nv; r++) {
+                    if (r == dst || !ir_bit_test(live, r)) continue;
+                    ir_bit_set(edges, r);
+                    ir_bit_set(&interference[(size_t)r * words], dst);
+                }
+                live[(size_t)dst / 64u] &=
+                    ~(UINT64_C(1) << ((unsigned)dst % 64u));
+            }
+            ir_collect_uses(in, live, NULL, nv);
+        }
+    }
+
+    fn->vreg_color = xmalloc((size_t)nv * sizeof(int));
+    for (int i = 0; i < nv; i++) fn->vreg_color[i] = -1;
     int max_color = -1;
     int spills = 0;
     for (int i = 0; i < nv; i++) {
-        if (start[i] < 0) continue;
-        unsigned char used_c[5] = {0, 0, 0, 0, 0};
+        unsigned char used_colors[5] = {0, 0, 0, 0, 0};
+        const uint64_t *edges = &interference[(size_t)i * words];
         for (int j = 0; j < i; j++) {
-            if (start[j] < 0 || fn->vreg_color[j] < 0) continue;
-            /* Live interval overlap = interference edge */
-            if (!(end[j] < start[i] || end[i] < start[j])) {
-                int c = fn->vreg_color[j];
-                if (c >= 0 && c < 5) used_c[c] = 1;
-            }
+            if (!ir_bit_test(edges, j)) continue;
+            int color = fn->vreg_color[j];
+            if (color >= 0 && color < 5) used_colors[color] = 1;
         }
         int chosen = -1;
-        for (int c = 0; c < 5; c++) {
-            if (!used_c[c]) { chosen = c; break; }
-        }
+        for (int color = 0; color < 5; color++)
+            if (!used_colors[color]) { chosen = color; break; }
         if (chosen >= 0) {
             fn->vreg_color[i] = chosen;
             if (chosen > max_color) max_color = chosen;
         } else {
-            fn->vreg_color[i] = -2; /* spill */
+            fn->vreg_color[i] = -2;
             spills++;
         }
     }
+
     fn->regs_used = max_color + 1;
     fn->spills = spills;
-    free(start);
-    free(end);
+    free(live);
+    free(interference);
+    free(next_out);
+    free(next_in);
+    free(live_out);
+    free(live_in);
+    free(def);
+    free(use);
 }
-
 /* Pass 2c: Local Common Subexpression Elimination (CSE) */
 static void ir_pass_cse(IrFunc *fn) {
     for (size_t bi = 0; bi < fn->block_count; bi++) {
