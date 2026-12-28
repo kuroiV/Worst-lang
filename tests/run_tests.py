@@ -1058,11 +1058,18 @@ fn sum_to(n: i64) -> i64 {
 fn sum6(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {
     return a + b + c + d + e + f;
 }
+fn choose_bool(flag: bool) -> i64 {
+    if flag {
+        return 7;
+    }
+    return 8;
+}
 fn main() -> i64 {
     let a: i64 = sum_to(5);
     let b: i64 = choose(1);
     let c: i64 = sum6(1, 2, 3, 4, 5, 6);
-    if a == 10 && b == 2 && c == 21 {
+    let d: i64 = choose_bool(true);
+    if a == 10 && b == 2 && c == 21 && d == 7 {
         return 0;
     }
     return 1;
