@@ -886,7 +886,7 @@ try:
     phi_lines = [line for line in res.stdout.splitlines()
                  if " = phi @x." in line]
     complete_phis = [line for line in phi_lines
-                     if "undef" not in line and len(re.findall(r"\\[bb\\d+:%v\\d+\\]", line)) >= 2]
+                     if "undef" not in line and len(re.findall(r"\[bb\d+:%v\d+\]", line)) >= 2]
     if res.returncode == 0 and len(phi_lines) >= 2 and complete_phis:
         ok("ssa_nested_loop_places_iterated_frontier_phis")
     else:
