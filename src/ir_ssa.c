@@ -649,29 +649,62 @@ static void ir_pass_cse(IrFunc *fn) {
 static void ir_pass_licm(IrFunc *fn) {
     int nb = (int)fn->block_count;
     for (int bi = 1; bi < nb; bi++) {
-        IrBlock *bb = &fn->blocks[bi];
-        if (bb->count == 0) continue;
-        IrInst *last = &bb->insts[bb->count - 1];
-        /* Detect simple back-edge: br bb_hdr where bb_hdr < bi */
-        if (last->op == IR_BR && last->a >= 1 && last->a < bi) {
-            int pre_id = last->a - 1;
-            IrBlock *pre = &fn->blocks[pre_id];
-            if (pre->count == 0) continue;
-            size_t ins_pos = pre->count - 1; /* right before terminator */
-            for (size_t ii = 0; ii < bb->count; ii++) {
-                IrInst *in = &bb->insts[ii];
-                if (in->op == IR_CONST && in->dst >= 0 && !in->sym) {
-                    if (pre->count == pre->cap) {
-                        pre->cap = pre->cap ? pre->cap * 2 : 16;
-                        pre->insts = xrealloc(pre->insts, pre->cap * sizeof(IrInst));
-                    }
-                    memmove(&pre->insts[ins_pos + 1], &pre->insts[ins_pos], (pre->count - ins_pos) * sizeof(IrInst));
-                    pre->insts[ins_pos] = *in;
-                    pre->count++;
-                    ins_pos++;
-                    in->op = IR_NOP;
-                    fn->licm_hoisted++;
+        IrBlock *loop_body = &fn->blocks[bi];
+        if (loop_body->count == 0) continue;
+
+        IrInst *backedge = &loop_body->insts[loop_body->count - 1];
+        if (backedge->op != IR_BR || backedge->a < 1 || backedge->a >= bi)
+            continue;
+
+        int header_id = backedge->a;
+        IrBlock *header = &fn->blocks[header_id];
+        int preheader_id = -1;
+        int backedge_count = 0;
+        int valid = 1;
+
+        /*
+         * The old header_id - 1 guess breaks for nested loops: the block
+         * immediately before an inner header is often an outer-loop exit,
+         * not the inner loop's preheader. Use the CFG predecessors built
+         * before this pass and require one outside predecessor plus this
+         * single backedge.
+         */
+        for (int p = 0; p < header->pred_count; p++) {
+            int pred_id = header->preds[p];
+            if (pred_id > header_id) {
+                if (pred_id != bi) valid = 0;
+                backedge_count++;
+            } else {
+                if (preheader_id >= 0) valid = 0;
+                preheader_id = pred_id;
+            }
+        }
+        if (!valid || backedge_count != 1 || preheader_id < 0)
+            continue;
+
+        IrBlock *preheader = &fn->blocks[preheader_id];
+        if (preheader->count == 0) continue;
+        IrInst *preheader_term = &preheader->insts[preheader->count - 1];
+        if (preheader_term->op != IR_BR || preheader_term->a != header_id)
+            continue;
+
+        size_t ins_pos = preheader->count - 1; /* right before terminator */
+        for (size_t ii = 0; ii < loop_body->count; ii++) {
+            IrInst *in = &loop_body->insts[ii];
+            if (in->op == IR_CONST && in->dst >= 0 && !in->sym) {
+                if (preheader->count == preheader->cap) {
+                    preheader->cap = preheader->cap ? preheader->cap * 2 : 16;
+                    preheader->insts = xrealloc(preheader->insts,
+                                                preheader->cap * sizeof(IrInst));
                 }
+                memmove(&preheader->insts[ins_pos + 1],
+                        &preheader->insts[ins_pos],
+                        (preheader->count - ins_pos) * sizeof(IrInst));
+                preheader->insts[ins_pos] = *in;
+                preheader->count++;
+                ins_pos++;
+                in->op = IR_NOP;
+                fn->licm_hoisted++;
             }
         }
     }

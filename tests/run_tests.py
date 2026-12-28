@@ -759,5 +759,45 @@ for label, expression, expected_op in overflow_ir_cases:
     finally:
         os.unlink(ir_path)
 
+
+print("\\n=== 13. Nested-loop LICM preheader regression ===")
+nested_loop_source = """module main;
+fn main() -> i64 {
+    let mut i: i64 = 0;
+    while i < 2 {
+        while i < 1 {
+            let inner: i64 = 9;
+            println_i64(inner);
+            i = i + 1;
+        }
+    }
+    return 0;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(nested_loop_source)
+    nested_loop_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", nested_loop_path],
+                         capture_output=True, text=True, timeout=10)
+    blocks = {}
+    current = None
+    for line in res.stdout.splitlines():
+        match = re.match(r"\s*bb(\d+):", line)
+        if match:
+            current = int(match.group(1))
+            blocks[current] = []
+        elif current is not None:
+            blocks[current].append(line)
+    inner_preheader_has_const = any("const 9" in line for line in blocks.get(2, []))
+    outer_exit_has_const = any("const 9" in line for line in blocks.get(3, []))
+    if res.returncode == 0 and inner_preheader_has_const and not outer_exit_has_const:
+        ok("nested_loop_licm_uses_actual_preheader")
+    else:
+        fail("nested_loop_licm_uses_actual_preheader",
+             f"rc={res.returncode} bb2={blocks.get(2)} bb3={blocks.get(3)} stderr={res.stderr!r}")
+finally:
+    os.unlink(nested_loop_path)
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
