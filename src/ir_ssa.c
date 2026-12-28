@@ -118,6 +118,13 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
             emit_ir(fn, IR_CONST, d, -1, -1, e->u.bool_val ? 1 : 0, TOK_EOF, NULL);
             return d;
         }
+        case EXPR_FLOAT: {
+            union { double d; unsigned long long u; } bits;
+            bits.d = e->u.float_val;
+            int d = fn->next_vreg++;
+            emit_ir(fn, IR_CONST, d, -1, -1, (long long)bits.u, TOK_EOF, "<f64>");
+            return d;
+        }
         case EXPR_IDENT: {
             int d = fn->next_vreg++;
             emit_ir(fn, IR_LOAD_VAR, d, -1, -1, 0, TOK_EOF, e->u.ident.name);
@@ -130,6 +137,42 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
             return d;
         }
         case EXPR_BINARY: {
+            if (e->u.binary.op == TOK_ANDAND || e->u.binary.op == TOK_OROR) {
+                int lhs = lower_expr(fn, e->u.binary.lhs);
+                int rhs_bb = new_bb(fn);
+                int short_bb = new_bb(fn);
+                int merge_bb = new_bb(fn);
+                if (e->u.binary.op == TOK_ANDAND)
+                    emit_ir(fn, IR_CBR, -1, lhs, rhs_bb, short_bb, TOK_EOF, NULL);
+                else
+                    emit_ir(fn, IR_CBR, -1, lhs, short_bb, rhs_bb, TOK_EOF, NULL);
+
+                fn->cur_bb = short_bb;
+                int short_value = fn->next_vreg++;
+                emit_ir(fn, IR_CONST, short_value, -1, -1,
+                        e->u.binary.op == TOK_OROR ? 1 : 0, TOK_EOF, NULL);
+                emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+
+                fn->cur_bb = rhs_bb;
+                int rhs_value = lower_expr(fn, e->u.binary.rhs);
+                int rhs_pred = fn->cur_bb;
+                if (!ir_current_block_terminated(fn))
+                    emit_ir(fn, IR_BR, -1, merge_bb, -1, 0, TOK_EOF, NULL);
+
+                fn->cur_bb = merge_bb;
+                int d = fn->next_vreg++;
+                IrInst *phi = emit_ir(fn, IR_PHI, d, -1, -1, 0, TOK_EOF, NULL);
+                phi->arg_count = 2;
+                phi->args = xmalloc(2 * sizeof(int));
+                if (rhs_pred < short_bb) {
+                    phi->args[0] = rhs_value;
+                    phi->args[1] = short_value;
+                } else {
+                    phi->args[0] = short_value;
+                    phi->args[1] = rhs_value;
+                }
+                return d;
+            }
             int a = lower_expr(fn, e->u.binary.lhs);
             int b = lower_expr(fn, e->u.binary.rhs);
             int d = fn->next_vreg++;
@@ -137,10 +180,28 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
             return d;
         }
         case EXPR_ASSIGN: {
-            int val = lower_expr(fn, e->u.assign.rhs);
             const char *name = (e->u.assign.lhs && e->u.assign.lhs->kind == EXPR_IDENT)
                                    ? e->u.assign.lhs->u.ident.name
                                    : "<mem>";
+            int old_value = -1;
+            TokenKind op = e->u.assign.op;
+            if (op != TOK_EQ && strcmp(name, "<mem>") != 0) {
+                old_value = fn->next_vreg++;
+                emit_ir(fn, IR_LOAD_VAR, old_value, -1, -1, 0, TOK_EOF, name);
+            }
+            int val = lower_expr(fn, e->u.assign.rhs);
+            if (op != TOK_EQ && old_value >= 0) {
+                TokenKind binop = TOK_EOF;
+                if (op == TOK_PLUSEQ) binop = TOK_PLUS;
+                else if (op == TOK_MINUSEQ) binop = TOK_MINUS;
+                else if (op == TOK_STAREQ) binop = TOK_STAR;
+                else if (op == TOK_SLASHEQ) binop = TOK_SLASH;
+                if (binop != TOK_EOF) {
+                    int combined = fn->next_vreg++;
+                    emit_ir(fn, IR_BINOP, combined, old_value, val, 0, binop, NULL);
+                    val = combined;
+                }
+            }
             emit_ir(fn, IR_STORE_VAR, -1, val, -1, 0, TOK_EOF, name);
             return val;
         }
@@ -242,22 +303,33 @@ static void lower_stmt(IrFunc *fn, const Stmt *st) {
             break;
         }
         case STMT_FOR: {
+            int lo = lower_expr(fn, st->u.fors.lo);
+            int hi = lower_expr(fn, st->u.fors.hi);
+            emit_ir(fn, IR_STORE_VAR, -1, lo, -1, 0, TOK_EOF, st->u.fors.var);
             int hdr_bb = new_bb(fn);
             int body_bb = new_bb(fn);
             int exit_bb = new_bb(fn);
-            (void)lower_expr(fn, st->u.fors.lo);
-            (void)lower_expr(fn, st->u.fors.hi);
             emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
 
             fn->cur_bb = hdr_bb;
             int iv = fn->next_vreg++;
             emit_ir(fn, IR_LOAD_VAR, iv, -1, -1, 0, TOK_EOF, st->u.fors.var);
-            emit_ir(fn, IR_CBR, -1, iv, body_bb, exit_bb, TOK_EOF, NULL);
+            int cond = fn->next_vreg++;
+            emit_ir(fn, IR_BINOP, cond, iv, hi, 0, TOK_LT, NULL);
+            emit_ir(fn, IR_CBR, -1, cond, body_bb, exit_bb, TOK_EOF, NULL);
 
             fn->cur_bb = body_bb;
             lower_stmt(fn, st->u.fors.body);
-            if (!ir_current_block_terminated(fn))
+            if (!ir_current_block_terminated(fn)) {
+                int current = fn->next_vreg++;
+                emit_ir(fn, IR_LOAD_VAR, current, -1, -1, 0, TOK_EOF, st->u.fors.var);
+                int one = fn->next_vreg++;
+                emit_ir(fn, IR_CONST, one, -1, -1, 1, TOK_EOF, NULL);
+                int next = fn->next_vreg++;
+                emit_ir(fn, IR_BINOP, next, current, one, 0, TOK_PLUS, NULL);
+                emit_ir(fn, IR_STORE_VAR, -1, next, -1, 0, TOK_EOF, st->u.fors.var);
                 emit_ir(fn, IR_BR, -1, hdr_bb, -1, 0, TOK_EOF, NULL);
+            }
 
             fn->cur_bb = exit_bb;
             break;
@@ -374,8 +446,11 @@ static void ir_pass_dce(IrFunc *fn) {
         IrBlock *bb = &fn->blocks[bi];
         for (size_t ii = 0; ii < bb->count; ii++) {
             IrInst *in = &bb->insts[ii];
-            if (in->op == IR_BINOP || in->op == IR_UNOP || in->op == IR_COPY ||
-                in->op == IR_STORE_VAR || in->op == IR_CBR || in->op == IR_RET) {
+            if (in->op == IR_PHI) {
+                for (int k = 0; k < in->arg_count; k++)
+                    if (in->args[k] >= 0 && in->args[k] < n) used[in->args[k]] = 1;
+            } else if (in->op == IR_BINOP || in->op == IR_UNOP || in->op == IR_COPY ||
+                       in->op == IR_STORE_VAR || in->op == IR_CBR || in->op == IR_RET) {
                 if (in->a >= 0 && in->a < n) used[in->a] = 1;
                 if (in->op == IR_BINOP && in->b >= 0 && in->b < n) used[in->b] = 1;
             } else if (in->op == IR_CALL) {
@@ -1399,7 +1474,11 @@ static void ir_print_func(const IrFunc *fn) {
             const IrInst *in = &bb->insts[ii];
             switch (in->op) {
                 case IR_CONST:
-                    printf("    %%v%d = const %lld\n", in->dst, in->imm);
+                    if (in->sym && strcmp(in->sym, "<f64>") == 0)
+                        printf("    %%v%d = fconst 0x%016llx\n", in->dst,
+                               (unsigned long long)in->imm);
+                    else
+                        printf("    %%v%d = const %lld\n", in->dst, in->imm);
                     break;
                 case IR_COPY:
                     printf("    %%v%d = copy %%v%d\n", in->dst, in->a);
