@@ -1318,6 +1318,7 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
         int seen_non_phi = 0;
         for (size_t ii = 0; ii < bb->count; ii++) {
             const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_NOP) continue;
             if (in->op == IR_PHI) {
                 if (seen_non_phi) ok = 0;
             } else if (in->op != IR_NOP) {
