@@ -909,7 +909,7 @@ static void ir_print_func(const IrFunc *fn) {
                         if (in->args[k] >= 0) printf("[bb%d:%%v%d]", bb->preds[k], in->args[k]);
                         else printf("[bb%d:undef]", bb->preds[k]);
                     }
-                    printf(")\\n");
+                    printf(")\n");
                     break;
                 case IR_NOP:
                     break;
