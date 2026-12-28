@@ -516,9 +516,14 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     }
 
     /* 4. Insert PHIs at the iterated dominance frontier of each variable.
-     * A newly inserted PHI is itself a definition and can force another PHI
-     * farther along the CFG; a one-pass frontier walk misses those cases. */
-    const char *symbols[64];
+     * Newly inserted PHIs are definitions and can force downstream PHIs. */
+    size_t store_capacity = 0;
+    for (int b = 0; b < cap_nb; b++)
+        for (size_t ii = 0; ii < fn->blocks[b].count; ii++)
+            if (fn->blocks[b].insts[ii].op == IR_STORE_VAR)
+                store_capacity++;
+
+    const char **symbols = xmalloc((store_capacity ? store_capacity : 1) * sizeof(*symbols));
     int symbol_count = 0;
     for (int b = 0; b < cap_nb; b++) {
         IrBlock *bb = &fn->blocks[b];
@@ -530,16 +535,15 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
             int found = 0;
             for (int s = 0; s < symbol_count; s++)
                 if (strcmp(symbols[s], in->sym) == 0) { found = 1; break; }
-            if (!found && symbol_count < 64)
-                symbols[symbol_count++] = in->sym;
+            if (!found) symbols[symbol_count++] = in->sym;
         }
     }
 
     for (int s = 0; s < symbol_count; s++) {
-        unsigned char has_def[64] = {0};
-        unsigned char has_phi[64] = {0};
-        unsigned char queued[64] = {0};
-        int worklist[64];
+        unsigned char *has_def = xcalloc((size_t)cap_nb, 1);
+        unsigned char *has_phi = xcalloc((size_t)cap_nb, 1);
+        unsigned char *queued = xcalloc((size_t)cap_nb, 1);
+        int *worklist = xmalloc((size_t)cap_nb * sizeof(int));
         int head = 0, tail = 0;
 
         for (int b = 0; b < cap_nb; b++) {
@@ -573,7 +577,12 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
                 }
             }
         }
+        free(worklist);
+        free(queued);
+        free(has_phi);
+        free(has_def);
     }
+    free(symbols);
 }
 
 /* Pass 3: SSA Variable Value Renaming.
