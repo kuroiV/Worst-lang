@@ -28,7 +28,7 @@ typedef struct {
     TokenKind tok; /* operator for BINOP/UNOP */
     const char *sym;
     int arg_count;
-    int args[8];
+    int args[16];
     int ssa_ver;
 } IrInst;
 
@@ -429,6 +429,7 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
     in->b = -1;
     in->sym = sym;
     in->arg_count = bb->pred_count;
+    for (int p = 0; p < 16; p++) in->args[p] = -1;
     fn->phis_inserted++;
 }
 
@@ -515,36 +516,119 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     }
 }
 
-/* Pass 3: SSA Variable Value Renaming */
+/* Pass 3: SSA Variable Value Renaming.
+ * Values flow down the dominator tree; PHIs collect the reaching value from
+ * each CFG predecessor, and local loads become copies of their SSA value. */
+static int ir_ssa_symbol_index(const char **names, int nsym, const char *sym) {
+    if (!sym || strcmp(sym, "<mem>") == 0) return -1;
+    for (int i = 0; i < nsym; i++)
+        if (strcmp(names[i], sym) == 0) return i;
+    return -1;
+}
+
+static void ir_ssa_rename_block(IrFunc *fn, int bb_id,
+                                const char **names, int nsym,
+                                int *current, int *versions,
+                                unsigned char *visited, int depth) {
+    int nb = (int)fn->block_count;
+    if (bb_id < 0 || bb_id >= nb || visited[bb_id] || depth > nb) return;
+    visited[bb_id] = 1;
+    int saved_values[64], saved_versions[64];
+    memcpy(saved_values, current, sizeof(saved_values));
+    memcpy(saved_versions, versions, sizeof(saved_versions));
+    IrBlock *bb = &fn->blocks[bb_id];
+
+    for (size_t ii = 0; ii < bb->count; ii++) {
+        IrInst *in = &bb->insts[ii];
+        if (in->op == IR_PHI) {
+            int idx = ir_ssa_symbol_index(names, nsym, in->sym);
+            if (idx >= 0) {
+                current[idx] = in->dst;
+                in->ssa_ver = ++versions[idx];
+            }
+        }
+    }
+
+    for (size_t ii = 0; ii < bb->count; ii++) {
+        IrInst *in = &bb->insts[ii];
+        if (!in->sym) continue;
+        int idx = ir_ssa_symbol_index(names, nsym, in->sym);
+        if (idx < 0) continue;
+        if (in->op == IR_STORE_VAR && in->a >= 0) {
+            current[idx] = in->a;
+            in->ssa_ver = ++versions[idx];
+            in->op = IR_NOP;
+        } else if (in->op == IR_LOAD_VAR && current[idx] >= 0) {
+            in->op = IR_COPY;
+            in->a = current[idx];
+            in->b = -1;
+            in->sym = NULL;
+            in->ssa_ver = versions[idx];
+        }
+    }
+
+    int successors[2] = {-1, -1}, succ_count = 0;
+    if (bb->count > 0) {
+        IrInst *term = &bb->insts[bb->count - 1];
+        if (term->op == IR_BR) successors[succ_count++] = term->a;
+        else if (term->op == IR_CBR) {
+            successors[succ_count++] = term->b;
+            successors[succ_count++] = (int)term->imm;
+        }
+    }
+    for (int s = 0; s < succ_count; s++) {
+        int succ_id = successors[s];
+        if (succ_id < 0 || succ_id >= nb) continue;
+        IrBlock *succ = &fn->blocks[succ_id];
+        int pred_index = -1;
+        for (int p = 0; p < succ->pred_count; p++)
+            if (succ->preds[p] == bb_id) { pred_index = p; break; }
+        if (pred_index < 0 || pred_index >= 16) continue;
+        for (size_t ii = 0; ii < succ->count; ii++) {
+            IrInst *phi = &succ->insts[ii];
+            if (phi->op != IR_PHI) continue;
+            int idx = ir_ssa_symbol_index(names, nsym, phi->sym);
+            if (idx >= 0 && pred_index < phi->arg_count)
+                phi->args[pred_index] = current[idx];
+        }
+    }
+
+    for (int child = 0; child < nb; child++)
+        if (child != bb_id && fn->blocks[child].idom == bb_id)
+            ir_ssa_rename_block(fn, child, names, nsym, current,
+                                versions, visited, depth + 1);
+
+    memcpy(current, saved_values, sizeof(saved_values));
+    memcpy(versions, saved_versions, sizeof(saved_versions));
+}
+
 static void ir_pass_ssa_rename(IrFunc *fn) {
     const char *names[64];
-    int ver[64];
-    int nsym = 0;
+    int nsym = 0, current[64], versions[64];
+    for (int k = 0; k < 64; k++) { current[k] = -1; versions[k] = 0; }
+
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         IrBlock *bb = &fn->blocks[bi];
         for (size_t ii = 0; ii < bb->count; ii++) {
             IrInst *in = &bb->insts[ii];
-            if ((in->op == IR_PHI || in->op == IR_STORE_VAR || in->op == IR_LOAD_VAR) &&
-                in->sym && strcmp(in->sym, "<mem>") != 0) {
-                int idx = -1;
-                for (int k = 0; k < nsym; k++) {
-                    if (strcmp(names[k], in->sym) == 0) { idx = k; break; }
-                }
-                if (idx < 0 && nsym < 64) {
-                    idx = nsym++;
-                    names[idx] = in->sym;
-                    ver[idx] = 0;
-                }
-                if (idx >= 0) {
-                    if (in->op == IR_PHI || in->op == IR_STORE_VAR) {
-                        in->ssa_ver = ++ver[idx];
-                    } else {
-                        in->ssa_ver = ver[idx];
-                    }
-                }
-            }
+            if (!in->sym || (in->op != IR_PHI && in->op != IR_STORE_VAR &&
+                             in->op != IR_LOAD_VAR)) continue;
+            if (ir_ssa_symbol_index(names, nsym, in->sym) < 0 &&
+                nsym < 64 && strcmp(in->sym, "<mem>") != 0)
+                names[nsym++] = in->sym;
         }
     }
+    if (nsym == 0 || fn->block_count == 0) return;
+    unsigned char *visited = xcalloc(fn->block_count, 1);
+    ir_ssa_rename_block(fn, 0, names, nsym, current, versions, visited, 0);
+    for (size_t bi = 1; bi < fn->block_count; bi++) {
+        if (!visited[bi] && fn->blocks[bi].idom < 0) {
+            for (int k = 0; k < 64; k++) { current[k] = -1; versions[k] = 0; }
+            ir_ssa_rename_block(fn, (int)bi, names, nsym, current,
+                                versions, visited, 0);
+        }
+    }
+    free(visited);
 }
 
 /* Pass 4: Greedy Graph-Coloring Register Allocation (5 callee-saved GPRs: rbx, r12-r15) */
@@ -819,7 +903,13 @@ static void ir_print_func(const IrFunc *fn) {
                     else printf("    ret void\n");
                     break;
                 case IR_PHI:
-                    printf("    %%v%d = phi @%s.%d (%d preds)\n", in->dst, in->sym ? in->sym : "?", in->ssa_ver, in->arg_count);
+                    printf("    %%v%d = phi @%s.%d (", in->dst, in->sym ? in->sym : "?", in->ssa_ver);
+                    for (int k = 0; k < in->arg_count && k < bb->pred_count && k < 16; k++) {
+                        if (k) printf(", ");
+                        if (in->args[k] >= 0) printf("[bb%d:%%v%d]", bb->preds[k], in->args[k]);
+                        else printf("[bb%d:undef]", bb->preds[k]);
+                    }
+                    printf(")\n");
                     break;
                 case IR_NOP:
                     break;

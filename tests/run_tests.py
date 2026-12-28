@@ -799,5 +799,63 @@ try:
 finally:
     os.unlink(nested_loop_path)
 
+print("\\n=== 14. SSA diamond PHI incoming-value regression ===")
+ssa_diamond_source = """module main;
+fn main() -> i64 {
+    let mut value: i64 = 1;
+    if 1 == 1 {
+        value = 2;
+    } else {
+        value = 3;
+    }
+    return value;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_diamond_source)
+    ssa_diamond_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_diamond_path],
+                         capture_output=True, text=True, timeout=10)
+    phi_line = next((line for line in res.stdout.splitlines()
+                     if " = phi @value." in line), "")
+    incoming = re.findall(r"\[bb\d+:%v\d+\]", phi_line)
+    if res.returncode == 0 and len(incoming) == 2:
+        ok("ssa_diamond_phi_has_one_value_per_predecessor")
+    else:
+        fail("ssa_diamond_phi_has_one_value_per_predecessor",
+             f"rc={res.returncode} phi={phi_line!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_diamond_path)
+
+
+print("\n=== 15. SSA loop-carried PHI regression ===")
+ssa_loop_source = """module main;
+fn main() -> i64 {
+    let mut i: i64 = 0;
+    while i < 3 {
+        i = i + 1;
+    }
+    return i;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_loop_source)
+    ssa_loop_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_loop_path],
+                         capture_output=True, text=True, timeout=10)
+    phi_line = next((line for line in res.stdout.splitlines()
+                     if " = phi @i." in line), "")
+    incoming = re.findall(r"\[bb\d+:%v\d+\]", phi_line)
+    if res.returncode == 0 and len(incoming) == 2:
+        ok("ssa_loop_phi_has_preheader_and_backedge_values")
+    else:
+        fail("ssa_loop_phi_has_preheader_and_backedge_values",
+             f"rc={res.returncode} phi={phi_line!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_loop_path)
+
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
