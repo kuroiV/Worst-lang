@@ -568,6 +568,7 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     free(dom);
     free(queue);
     free(reachable);
+    int cap_nb = nb;
 
     /* 4. Insert PHIs at the iterated dominance frontier of each variable.
      * Newly inserted PHIs are definitions and can force downstream PHIs. */
