@@ -2324,6 +2324,19 @@ bool codegen_x86_64(const Program *prog, const char *out_asm_path) {
         if (fn->impl_type) snprintf(fname, sizeof(fname), "%s__%s", fn->impl_type, fn->name);
         else snprintf(fname, sizeof(fname), "%s", fn->name);
 
+        char *ssa_function = ir_codegen_x86_64_function(prog, fn, fname);
+        if (ssa_function) {
+            fputs(ssa_function, f);
+            free(ssa_function);
+            continue;
+        }
+        const char *require_ssa = getenv("WORST_SSA_X86_REQUIRED");
+        if (require_ssa && strcmp(require_ssa, "1") == 0) {
+            fprintf(stderr, "error: function '%s' is outside the SSA x86-64 backend subset\n", fname);
+            fclose(f);
+            return false;
+        }
+
         char *body_buf = NULL;
         size_t body_len = 0;
         FILE *memf = open_memstream(&body_buf, &body_len);
