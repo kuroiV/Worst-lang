@@ -1078,21 +1078,25 @@ with tempfile.TemporaryDirectory() as td:
         c_run = subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
     else:
         c_run = None
-    x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
-                             capture_output=True, text=True, timeout=20)
-    if x_build.returncode == 0:
-        x_run = subprocess.run([x86_bin], capture_output=True, text=True, timeout=10)
+    is_x86_host = os.uname().machine.lower() in ("x86_64", "amd64")
+    x_build = None
+    x_run = None
+    if is_x86_host:
+        x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
+                                 capture_output=True, text=True, timeout=20)
+        if x_build.returncode == 0:
+            x_run = subprocess.run([x86_bin], capture_output=True, text=True, timeout=10)
+    x86_ok = (not is_x86_host) or (x_run is not None and x_run.returncode == 0)
+    if c_run is not None and c_run.returncode == 0 and x86_ok:
+        ok("production_c_backend_executes_ssa_control_flow_and_matches_x86_when_available")
     else:
-        x_run = None
-    if (c_run is not None and c_run.returncode == 0 and
-            x_run is not None and x_run.returncode == 0):
-        ok("production_c_backend_executes_ssa_control_flow_and_matches_x86")
-    else:
-        fail("production_c_backend_executes_ssa_control_flow_and_matches_x86",
+        fail("production_c_backend_executes_ssa_control_flow_and_matches_x86_when_available",
              f"c_build={c_build.returncode} c_stdout={c_build.stdout!r} c_stderr={c_build.stderr!r} "
              f"c_run={getattr(c_run, 'returncode', None)} "
-             f"x_build={x_build.returncode} x_stdout={x_build.stdout!r} "
-             f"x_stderr={x_build.stderr!r} x_run={getattr(x_run, 'returncode', None)}")
+             f"x_build={getattr(x_build, 'returncode', None)} "
+             f"x_stdout={getattr(x_build, 'stdout', None)!r} "
+             f"x_stderr={getattr(x_build, 'stderr', None)!r} "
+             f"x_run={getattr(x_run, 'returncode', None)}")
 
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
