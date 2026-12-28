@@ -1055,10 +1055,14 @@ fn sum_to(n: i64) -> i64 {
     }
     return sum;
 }
+fn sum6(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {
+    return a + b + c + d + e + f;
+}
 fn main() -> i64 {
     let a: i64 = sum_to(5);
     let b: i64 = choose(1);
-    if a == 10 && b == 2 {
+    let c: i64 = sum6(1, 2, 3, 4, 5, 6);
+    if a == 10 && b == 2 && c == 21 {
         return 0;
     }
     return 1;
@@ -1084,6 +1088,7 @@ with tempfile.TemporaryDirectory() as td:
     if is_x86_host:
         x86_env = os.environ.copy()
         x86_env["WORST_SSA_X86_REQUIRED"] = "1"
+        x86_env["WORST_SSA_X86_REQUIRE_SPILL"] = "sum6"
         x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
                                  capture_output=True, text=True, timeout=20, env=x86_env)
         if x_build.returncode == 0:
