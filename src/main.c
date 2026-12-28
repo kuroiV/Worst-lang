@@ -63,6 +63,8 @@ char *xstrdup(const char *s) {
 }
 
 char *xstrndup(const char *s, size_t n) {
+    /* Parser recovery may hand us a non-identifier token with no text. */
+    if (!s) return xstrdup("");
     char *d = xmalloc(n + 1);
     memcpy(d, s, n);
     d[n] = '\0';
