@@ -2070,7 +2070,9 @@ char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
     ir_pass_graph_color_regalloc(&fn);
 
     int nv = fn.next_vreg;
-    int supported = fn.verified && fn.alloc_verified;
+    int save_count = fn.regs_used;
+    int supported = fn.verified && fn.alloc_verified &&
+                    save_count >= 0 && save_count <= 5;
     for (size_t bi = 0; bi < fn.block_count; bi++) {
         const IrBlock *bb = &fn.blocks[bi];
         if (bb->count == 0 ||
@@ -2098,19 +2100,32 @@ char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
     FILE *out = supported ? tmpfile() : NULL;
     if (!out) supported = 0;
     if (supported) {
-        size_t raw_frame = ((size_t)(nv > 0 ? nv : 1) * 2u + 1u) * 8u;
+        size_t raw_frame = ((size_t)save_count + 2u * (size_t)(nv > 0 ? nv : 1) + 1u) * 8u;
         size_t frame_size = (raw_frame + 15u) & ~(size_t)15u;
         static const char *arg_regs[6] = {
             "rdi", "rsi", "rdx", "rcx", "r8", "r9"
+        };
+        static const char *arg_bytes[6] = {
+            "dil", "sil", "dl", "cl", "r8b", "r9b"
         };
 
         fprintf(out, ".globl %s\n.type %s, @function\n%s:\n",
                 fname, fname, fname);
         fprintf(out, "    push rbp\n    mov rbp, rsp\n    sub rsp, %zu\n",
                 frame_size);
-        for (size_t p = 0; p < decl->param_count; p++)
+        for (int c = 0; c < save_count; c++)
             fprintf(out, "    mov QWORD PTR [rbp - %d], %s\n",
-                    ir_x86_slot_offset((int)p), arg_regs[p]);
+                    (c + 1) * 8, ir_x86_callee_regs[c]);
+
+        for (size_t p = 0; p < decl->param_count; p++) {
+            if (decl->params[p].resolved_type &&
+                decl->params[p].resolved_type->kind == TY_BOOL)
+                fprintf(out, "    movzx eax, %s\n", arg_bytes[p]);
+            else
+                fprintf(out, "    mov rax, %s\n", arg_regs[p]);
+            if (!ir_x86_emit_store_rax(out, &fn, (int)p, save_count))
+                supported = 0;
+        }
         fprintf(out, "    jmp .Lssa_%s_bb0\n", fname);
 
         for (size_t bi = 0; bi < fn.block_count; bi++) {
@@ -2122,102 +2137,132 @@ char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
                     case IR_PARAM:
                         break;
                     case IR_CONST:
-                        fprintf(out, "    movabs rax, 0x%016llx\n",
-                                (unsigned long long)in->imm);
-                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                                ir_x86_slot_offset(in->dst));
+                        if (fn.vreg_color && in->dst >= 0 &&
+                            fn.vreg_color[in->dst] != -1) {
+                            fprintf(out, "    movabs rax, 0x%016llx\n",
+                                    (unsigned long long)in->imm);
+                            if (!ir_x86_emit_store_rax(out, &fn, in->dst, save_count))
+                                supported = 0;
+                        }
                         break;
                     case IR_COPY:
-                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                                ir_x86_slot_offset(in->a));
-                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                                ir_x86_slot_offset(in->dst));
+                        if (fn.vreg_color && in->dst >= 0 &&
+                            fn.vreg_color[in->dst] != -1) {
+                            if (!ir_x86_emit_load_to(out, &fn, in->a,
+                                                     save_count, "rax") ||
+                                !ir_x86_emit_store_rax(out, &fn, in->dst, save_count))
+                                supported = 0;
+                        }
                         break;
-                    case IR_BINOP: {
-                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                                ir_x86_slot_offset(in->a));
-                        fprintf(out, "    mov rcx, QWORD PTR [rbp - %d]\n",
-                                ir_x86_slot_offset(in->b));
-                        switch (in->tok) {
-                            case TOK_PLUS: fputs("    add rax, rcx\n", out); break;
-                            case TOK_MINUS: fputs("    sub rax, rcx\n", out); break;
-                            case TOK_STAR: fputs("    imul rax, rcx\n", out); break;
-                            case TOK_SLASH:
-                                fputs("    cqo\n    idiv rcx\n", out);
-                                break;
-                            case TOK_PERCENT:
-                                fputs("    cqo\n    idiv rcx\n    mov rax, rdx\n", out);
-                                break;
-                            case TOK_AMP: fputs("    and rax, rcx\n", out); break;
-                            case TOK_PIPE: fputs("    or rax, rcx\n", out); break;
-                            case TOK_CARET: fputs("    xor rax, rcx\n", out); break;
-                            case TOK_SHL: fputs("    sal rax, cl\n", out); break;
-                            case TOK_SHR: fputs("    sar rax, cl\n", out); break;
-                            case TOK_EQEQ:
-                            case TOK_NEQ:
-                            case TOK_LT:
-                            case TOK_LE:
-                            case TOK_GT:
-                            case TOK_GE: {
-                                const char *cc = in->tok == TOK_EQEQ ? "sete" :
-                                                 in->tok == TOK_NEQ ? "setne" :
-                                                 in->tok == TOK_LT ? "setl" :
-                                                 in->tok == TOK_LE ? "setle" :
-                                                 in->tok == TOK_GT ? "setg" : "setge";
-                                fputs("    cmp rax, rcx\n", out);
-                                fprintf(out, "    %s al\n    movzx rax, al\n", cc);
-                                break;
-                            }
-                            default:
+                    case IR_BINOP:
+                        if (fn.vreg_color && in->dst >= 0 &&
+                            fn.vreg_color[in->dst] != -1) {
+                            if (!ir_x86_emit_load_to(out, &fn, in->a,
+                                                     save_count, "rax") ||
+                                !ir_x86_emit_load_to(out, &fn, in->b,
+                                                     save_count, "rcx")) {
                                 supported = 0;
                                 break;
+                            }
+                            switch (in->tok) {
+                                case TOK_PLUS: fputs("    add rax, rcx\n", out); break;
+                                case TOK_MINUS: fputs("    sub rax, rcx\n", out); break;
+                                case TOK_STAR: fputs("    imul rax, rcx\n", out); break;
+                                case TOK_SLASH:
+                                    fputs("    cqo\n    idiv rcx\n", out);
+                                    break;
+                                case TOK_PERCENT:
+                                    fputs("    cqo\n    idiv rcx\n    mov rax, rdx\n", out);
+                                    break;
+                                case TOK_AMP: fputs("    and rax, rcx\n", out); break;
+                                case TOK_PIPE: fputs("    or rax, rcx\n", out); break;
+                                case TOK_CARET: fputs("    xor rax, rcx\n", out); break;
+                                case TOK_SHL: fputs("    sal rax, cl\n", out); break;
+                                case TOK_SHR: fputs("    sar rax, cl\n", out); break;
+                                case TOK_EQEQ:
+                                case TOK_NEQ:
+                                case TOK_LT:
+                                case TOK_LE:
+                                case TOK_GT:
+                                case TOK_GE: {
+                                    const char *cc = in->tok == TOK_EQEQ ? "sete" :
+                                                     in->tok == TOK_NEQ ? "setne" :
+                                                     in->tok == TOK_LT ? "setl" :
+                                                     in->tok == TOK_LE ? "setle" :
+                                                     in->tok == TOK_GT ? "setg" : "setge";
+                                    fputs("    cmp rax, rcx\n", out);
+                                    fprintf(out, "    %s al\n    movzx rax, al\n", cc);
+                                    break;
+                                }
+                                default:
+                                    supported = 0;
+                                    break;
+                            }
+                            if (!ir_x86_emit_store_rax(out, &fn, in->dst, save_count))
+                                supported = 0;
                         }
-                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                                ir_x86_slot_offset(in->dst));
                         break;
-                    }
                     case IR_UNOP:
-                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                                ir_x86_slot_offset(in->a));
-                        if (in->tok == TOK_MINUS) fputs("    neg rax\n", out);
-                        else if (in->tok == TOK_TILDE) fputs("    not rax\n", out);
-                        else {
-                            fputs("    test rax, rax\n    sete al\n    movzx rax, al\n", out);
+                        if (fn.vreg_color && in->dst >= 0 &&
+                            fn.vreg_color[in->dst] != -1) {
+                            if (!ir_x86_emit_load_to(out, &fn, in->a,
+                                                     save_count, "rax")) {
+                                supported = 0;
+                                break;
+                            }
+                            if (in->tok == TOK_MINUS) fputs("    neg rax\n", out);
+                            else if (in->tok == TOK_TILDE) fputs("    not rax\n", out);
+                            else fputs("    test rax, rax\n    sete al\n    movzx rax, al\n", out);
+                            if (!ir_x86_emit_store_rax(out, &fn, in->dst, save_count))
+                                supported = 0;
                         }
-                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                                ir_x86_slot_offset(in->dst));
                         break;
                     case IR_CALL:
                         for (int k = 0; k < in->arg_count; k++) {
-                            fprintf(out, "    mov %s, QWORD PTR [rbp - %d]\n",
-                                    arg_regs[k], ir_x86_slot_offset(in->args[k]));
+                            if (!ir_x86_emit_load_to(out, &fn, in->args[k],
+                                                     save_count, "rax")) {
+                                supported = 0;
+                                break;
+                            }
+                            fprintf(out, "    mov %s, rax\n", arg_regs[k]);
                         }
                         fprintf(out, "    call %s\n", in->sym);
-                        fprintf(out, "    mov QWORD PTR [rbp - %d], rax\n",
-                                ir_x86_slot_offset(in->dst));
+                        if (!ir_x86_emit_store_rax(out, &fn, in->dst, save_count))
+                            supported = 0;
                         break;
                     case IR_BR:
-                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, in->a);
+                        if (!ir_x86_emit_phi_edge(out, &fn, nv, save_count,
+                                                  (int)bi, in->a))
+                            supported = 0;
                         fprintf(out, "    jmp .Lssa_%s_bb%d\n", fname, in->a);
                         break;
                     case IR_CBR:
-                        fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                                ir_x86_slot_offset(in->a));
+                        if (!ir_x86_emit_load_to(out, &fn, in->a,
+                                                 save_count, "rax")) {
+                            supported = 0;
+                            break;
+                        }
                         fputs("    test rax, rax\n", out);
                         fprintf(out, "    jne .Lssa_%s_true_%zu\n", fname, bi);
-                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, (int)in->imm);
+                        if (!ir_x86_emit_phi_edge(out, &fn, nv, save_count,
+                                                  (int)bi, (int)in->imm))
+                            supported = 0;
                         fprintf(out, "    jmp .Lssa_%s_bb%lld\n", fname, in->imm);
                         fprintf(out, ".Lssa_%s_true_%zu:\n", fname, bi);
-                        ir_x86_emit_phi_edge(out, &fn, nv, (int)bi, in->b);
+                        if (!ir_x86_emit_phi_edge(out, &fn, nv, save_count,
+                                                  (int)bi, in->b))
+                            supported = 0;
                         fprintf(out, "    jmp .Lssa_%s_bb%d\n", fname, in->b);
                         break;
                     case IR_RET:
-                        if (in->a >= 0)
-                            fprintf(out, "    mov rax, QWORD PTR [rbp - %d]\n",
-                                    ir_x86_slot_offset(in->a));
-                        else
+                        if (in->a >= 0) {
+                            if (!ir_x86_emit_load_to(out, &fn, in->a,
+                                                     save_count, "rax"))
+                                supported = 0;
+                        } else {
                             fputs("    xor eax, eax\n", out);
-                        fputs("    mov rsp, rbp\n    pop rbp\n    ret\n", out);
+                        }
+                        ir_x86_emit_epilogue(out, save_count);
                         break;
                     case IR_PHI:
                     case IR_NOP:
@@ -2232,10 +2277,12 @@ char *ir_codegen_x86_64_function(const Program *prog, const FnDecl *decl,
                 (bb->insts[bb->count - 1].op != IR_BR &&
                  bb->insts[bb->count - 1].op != IR_CBR &&
                  bb->insts[bb->count - 1].op != IR_RET)) {
-                if (decl->ret_type && decl->ret_type->kind == TY_VOID)
-                    fputs("    mov rsp, rbp\n    pop rbp\n    ret\n", out);
-                else
+                if (decl->ret_type && decl->ret_type->kind == TY_VOID) {
+                    fputs("    xor eax, eax\n", out);
+                    ir_x86_emit_epilogue(out, save_count);
+                } else {
                     supported = 0;
+                }
             }
         }
         fprintf(out, ".size %s, .-%s\n", fname, fname);
