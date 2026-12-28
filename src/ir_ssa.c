@@ -853,9 +853,11 @@ static void ir_collect_uses(const IrInst *in, uint64_t *set,
             ir_mark_use(set, defined, in->b, nv);
             break;
         case IR_CALL:
-        case IR_PHI:
             for (int k = 0; k < in->arg_count; k++)
                 ir_mark_use(set, defined, in->args[k], nv);
+            break;
+        case IR_PHI:
+            /* PHI inputs are edge uses and are added to predecessor live-out. */
             break;
         default:
             break;
@@ -887,6 +889,11 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
             if (in->op == IR_NOP) continue;
             ir_collect_uses(in, block_use, block_def, nv);
             ir_collect_uses(in, active_bits, NULL, nv);
+            if (in->op == IR_PHI) {
+                for (int k = 0; k < in->arg_count; k++)
+                    if (in->args[k] >= 0 && in->args[k] < nv)
+                        ir_bit_set(active_bits, in->args[k]);
+            }
             if (in->dst >= 0 && in->dst < nv) {
                 ir_bit_set(block_def, in->dst);
                 ir_bit_set(active_bits, in->dst);
@@ -915,6 +922,23 @@ static void ir_pass_graph_color_regalloc(IrFunc *fn) {
                     if (succ < 0 || succ >= nb) continue;
                     const uint64_t *succ_in = &live_in[(size_t)succ * words];
                     for (size_t w = 0; w < words; w++) next_out[w] |= succ_in[w];
+
+                    /* PHI operands are live only on their corresponding incoming edge. */
+                    int pred_index = -1;
+                    for (int p = 0; p < fn->blocks[succ].pred_count; p++)
+                        if (fn->blocks[succ].preds[p] == bi) {
+                            pred_index = p;
+                            break;
+                        }
+                    if (pred_index >= 0) {
+                        IrBlock *succ_bb = &fn->blocks[succ];
+                        for (size_t ii = 0; ii < succ_bb->count; ii++) {
+                            IrInst *phi = &succ_bb->insts[ii];
+                            if (phi->op != IR_PHI) continue;
+                            if (pred_index < phi->arg_count)
+                                ir_mark_use(next_out, NULL, phi->args[pred_index], nv);
+                        }
+                    }
                 }
             }
 
