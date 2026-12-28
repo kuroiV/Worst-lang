@@ -819,7 +819,7 @@ try:
                          capture_output=True, text=True, timeout=10)
     phi_line = next((line for line in res.stdout.splitlines()
                      if " = phi @value." in line), "")
-    incoming = re.findall(r"\\[bb\\d+:%v\\d+\\]", phi_line)
+    incoming = re.findall(r"\[bb\d+:%v\d+\]", phi_line)
     if res.returncode == 0 and len(incoming) == 2:
         ok("ssa_diamond_phi_has_one_value_per_predecessor")
     else:
