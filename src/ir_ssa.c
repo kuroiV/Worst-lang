@@ -1220,6 +1220,164 @@ static void ir_mark_inline_sites(IrFunc *fn, const char **leaf_names, int leaf_c
     }
 }
 
+static int ir_verify_cfg_ssa(const IrFunc *fn) {
+    int ok = 1;
+    int nv = fn->next_vreg;
+    int nb = (int)fn->block_count;
+    if (nb <= 0 || fn->blocks[0].idom != 0) return 0;
+
+    int *def_block = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
+    int *def_pos = xmalloc((size_t)(nv ? nv : 1) * sizeof(int));
+    for (int r = 0; r < nv; r++) {
+        def_block[r] = -1;
+        def_pos[r] = -1;
+    }
+
+    /* Collect unique SSA definitions and validate block terminators. */
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        if (bb->id != bi || bb->pred_count < 0 ||
+            (bb->pred_count > 0 && !bb->preds)) ok = 0;
+        int seen_non_phi = 0;
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_PHI) {
+                if (seen_non_phi) ok = 0;
+            } else if (in->op != IR_NOP) {
+                seen_non_phi = 1;
+            }
+            if (in->op == IR_BR || in->op == IR_CBR || in->op == IR_RET) {
+                if (ii + 1 != bb->count) ok = 0;
+                if (in->op == IR_BR && (in->a < 0 || in->a >= nb)) ok = 0;
+                if (in->op == IR_CBR &&
+                    (in->b < 0 || in->b >= nb || in->imm < 0 || in->imm >= nb))
+                    ok = 0;
+            }
+            if (in->dst >= 0) {
+                if (in->dst >= nv || def_block[in->dst] >= 0) {
+                    ok = 0;
+                } else {
+                    def_block[in->dst] = bi;
+                    def_pos[in->dst] = (int)ii;
+                }
+            }
+            if (in->op == IR_CALL &&
+                (in->arg_count < 0 || (in->arg_count > 0 && !in->args)))
+                ok = 0;
+            if (in->op == IR_PHI &&
+                (in->arg_count != bb->pred_count ||
+                 (in->arg_count > 0 && !in->args)))
+                ok = 0;
+        }
+    }
+
+    /* Every stored predecessor must correspond to one real terminator edge. */
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        for (int p = 0; p < bb->pred_count; p++) {
+            int pred = bb->preds[p];
+            if (pred < 0 || pred >= nb) { ok = 0; continue; }
+            for (int q = p + 1; q < bb->pred_count; q++)
+                if (bb->preds[q] == pred) ok = 0;
+            const IrBlock *src = &fn->blocks[pred];
+            if (src->count == 0) { ok = 0; continue; }
+            const IrInst *term = &src->insts[src->count - 1];
+            int has_edge = (term->op == IR_BR && term->a == bi) ||
+                           (term->op == IR_CBR &&
+                            (term->b == bi || term->imm == bi));
+            if (!has_edge) ok = 0;
+        }
+    }
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        if (bb->count == 0) continue;
+        const IrInst *term = &bb->insts[bb->count - 1];
+        int succs[2] = {-1, -1}, count = 0;
+        if (term->op == IR_BR) succs[count++] = term->a;
+        else if (term->op == IR_CBR) {
+            succs[count++] = term->b;
+            succs[count++] = (int)term->imm;
+        }
+        for (int si = 0; si < count; si++) {
+            int succ = succs[si];
+            if (succ < 0 || succ >= nb) { ok = 0; continue; }
+            int occurrences = 0;
+            for (int p = 0; p < fn->blocks[succ].pred_count; p++)
+                if (fn->blocks[succ].preds[p] == bi) occurrences++;
+            if (occurrences != 1) ok = 0;
+        }
+    }
+
+    /* Check ordinary SSA uses at their instruction position. */
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *in = &bb->insts[ii];
+            if (in->op == IR_NOP || in->op == IR_PHI) continue;
+            int uses[2] = {-1, -1}, use_count = 0;
+            if (in->op == IR_COPY || in->op == IR_UNOP ||
+                in->op == IR_STORE_VAR || in->op == IR_CBR ||
+                in->op == IR_RET) {
+                uses[use_count++] = in->a;
+            } else if (in->op == IR_BINOP) {
+                uses[use_count++] = in->a;
+                uses[use_count++] = in->b;
+            } else if (in->op == IR_CALL) {
+                for (int k = 0; k < in->arg_count; k++) {
+                    int reg = in->args[k];
+                    if (reg < 0 || reg >= nv || def_block[reg] < 0) {
+                        ok = 0;
+                    } else if (def_block[reg] == bi) {
+                        if (def_pos[reg] >= (int)ii) ok = 0;
+                    } else if (!ir_block_dominated_by(fn, bi, def_block[reg])) {
+                        ok = 0;
+                    }
+                }
+            }
+            for (int u = 0; u < use_count; u++) {
+                int reg = uses[u];
+                if (reg < 0) continue;
+                if (reg >= nv || def_block[reg] < 0) {
+                    ok = 0;
+                } else if (def_block[reg] == bi) {
+                    if (def_pos[reg] >= (int)ii) ok = 0;
+                } else if (!ir_block_dominated_by(fn, bi, def_block[reg])) {
+                    ok = 0;
+                }
+            }
+
+            if (in->op == IR_PHI) continue;
+        }
+    }
+
+    /* PHI inputs are uses on predecessor edges, not in the PHI block. */
+    for (int bi = 0; bi < nb; bi++) {
+        const IrBlock *bb = &fn->blocks[bi];
+        for (size_t ii = 0; ii < bb->count; ii++) {
+            const IrInst *phi = &bb->insts[ii];
+            if (phi->op != IR_PHI) continue;
+            for (int p = 0; p < phi->arg_count; p++) {
+                int reg = phi->args[p];
+                if (reg == -1) continue; /* Explicit undef input. */
+                if (reg < 0 || reg >= nv || def_block[reg] < 0) {
+                    ok = 0;
+                    continue;
+                }
+                int pred = bb->preds[p];
+                if (def_block[reg] == pred) {
+                    if (def_pos[reg] >= (int)fn->blocks[pred].count) ok = 0;
+                } else if (!ir_block_dominated_by(fn, pred, def_block[reg])) {
+                    ok = 0;
+                }
+            }
+        }
+    }
+
+    free(def_pos);
+    free(def_block);
+    return ok;
+}
+
 static void ir_print_func(const IrFunc *fn) {
     size_t live = 0;
     for (size_t bi = 0; bi < fn->block_count; bi++) {
