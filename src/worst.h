@@ -504,7 +504,7 @@ bool codegen_wasm(const Program *prog, const char *out_wat_path);
 bool codegen_arm64(const Program *prog, const char *out_asm_path);
 char *format_source(const char *filename, const char *src);
 int lint_program(const Program *prog);
-void ir_dump_program(const Program *prog);
+int ir_dump_program(const Program *prog);
 
 /* Utility */
 char *xstrdup(const char *s);
