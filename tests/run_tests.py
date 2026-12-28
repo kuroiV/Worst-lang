@@ -958,5 +958,68 @@ finally:
     os.unlink(ssa_many_vars_path)
 
 
+
+
+print("\n=== 19. IR preserves all call arguments beyond eight ===")
+ssa_call_source = """module main;
+fn sum9(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> i64 {
+    return a + b + c + d + e + f + g + h + i;
+}
+fn main() -> i64 {
+    return sum9(1, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_call_source)
+    ssa_call_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_call_path],
+                         capture_output=True, text=True, timeout=10)
+    call_match = re.search(r"call @sum9\(([^)]*)\)", res.stdout)
+    call_args = [arg.strip() for arg in call_match.group(1).split(",")] if call_match else []
+    header = next((line for line in res.stdout.splitlines() if "fn @main" in line), "")
+    if res.returncode == 0 and len(call_args) == 9 and "verify=ok" in header and "alloc=ok" in header:
+        ok("ir_call_preserves_more_than_eight_arguments")
+    else:
+        fail("ir_call_preserves_more_than_eight_arguments",
+             f"rc={res.returncode} args={call_args!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_call_path)
+
+
+print("\n=== 20. IR does not add branches after returns ===")
+ssa_return_source = """module main;
+fn main() -> i64 {
+    let mut value: i64 = 0;
+    if 1 == 1 {
+        return 7;
+    } else {
+        value = 2;
+    }
+    return value;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_return_source)
+    ssa_return_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_return_path],
+                         capture_output=True, text=True, timeout=10)
+    blocks = re.split(r"(?m)^  bb\d+:.*$", res.stdout)
+    terminator_ok = True
+    for block in blocks[1:]:
+        instructions = [line.strip() for line in block.splitlines() if line.startswith("    ")]
+        for index, instruction in enumerate(instructions):
+            if instruction.startswith("ret ") and index != len(instructions) - 1:
+                terminator_ok = False
+    header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
+    if res.returncode == 0 and terminator_ok and "verify=ok" in header and "alloc=ok" in header:
+        ok("ir_return_remains_block_terminator")
+    else:
+        fail("ir_return_remains_block_terminator",
+             f"rc={res.returncode} terminator_ok={terminator_ok} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_return_path)
+
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)
