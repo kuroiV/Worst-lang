@@ -547,6 +547,19 @@ else:
     if os.path.exists(arm64_unsupported_output):
         os.unlink(arm64_unsupported_output)
 
+print("\\n=== 8a.2 Experimental WASM Unsupported-Feature Guard ===")
+wasm_unsupported_output = os.path.join(tempfile.gettempdir(), "worst_wasm_unsupported.wat")
+res = subprocess.run([WORST, "build", "tests/pass/04_enums_match.wr",
+                      "--backend=wasm", "-o", wasm_unsupported_output],
+                     capture_output=True, text=True, timeout=10)
+if res.returncode != 0 and not os.path.exists(wasm_unsupported_output):
+    ok("WASM rejects unsupported enum/match lowering without leaving WAT")
+else:
+    fail("WASM unsupported enum/match guard",
+         f"returncode={res.returncode}, output_exists={os.path.exists(wasm_unsupported_output)}")
+    if os.path.exists(wasm_unsupported_output):
+        os.unlink(wasm_unsupported_output)
+
 print("\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
 for args, marker in [
