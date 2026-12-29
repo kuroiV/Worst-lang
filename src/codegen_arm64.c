@@ -34,6 +34,31 @@ static int arm_slot(ArmCG *c, const char *name) {
     return off;
 }
 
+static void emit_arm_imm64(ArmCG *c, int64_t value) {
+    uint64_t bits = (uint64_t)value;
+    int first = -1;
+    for (int i = 0; i < 4; i++) {
+        if (((bits >> (i * 16)) & UINT64_C(0xffff)) != 0) {
+            first = i;
+            break;
+        }
+    }
+    if (first < 0) {
+        fprintf(c->out, "    movz x0, #0\\n");
+        return;
+    }
+    fprintf(c->out, "    movz x0, #0x%04llx",
+            (unsigned long long)((bits >> (first * 16)) & UINT64_C(0xffff)));
+    if (first) fprintf(c->out, ", lsl #%d", first * 16);
+    fputc('\\n', c->out);
+    for (int i = first + 1; i < 4; i++) {
+        uint64_t part = (bits >> (i * 16)) & UINT64_C(0xffff);
+        if (part == 0) continue;
+        fprintf(c->out, "    movk x0, #0x%04llx, lsl #%d\\n",
+                (unsigned long long)part, i * 16);
+    }
+}
+
 static bool arm_type_is_unsigned(const Type *t) {
     if (!t) return false;
     return t->kind == TY_U8 || t->kind == TY_U16 || t->kind == TY_U32 ||
@@ -47,7 +72,7 @@ static void emit_arm_expr(ArmCG *c, const Expr *e) {
     }
     switch (e->kind) {
         case EXPR_INT:
-            fprintf(c->out, "    mov x0, #%lld\n", (long long)e->u.int_val);
+            emit_arm_imm64(c, e->u.int_val);
             break;
         case EXPR_BOOL:
             fprintf(c->out, "    mov x0, #%d\n", e->u.bool_val ? 1 : 0);
