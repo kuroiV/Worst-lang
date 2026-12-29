@@ -589,6 +589,32 @@ finally:
     if os.path.exists(shadow_output):
         os.unlink(shadow_output)
 
+print("\n=== 8a.4 Experimental WASM External-Call Guard ===")
+extern_source = """module main;
+extern "C" fn host_value(x: i64) -> i64;
+fn main() -> i64 {
+    return host_value(7);
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(extern_source)
+    extern_path = tf.name
+extern_output = os.path.join(tempfile.gettempdir(), "worst_wasm_extern_call.wat")
+try:
+    if os.path.exists(extern_output):
+        os.unlink(extern_output)
+    res = subprocess.run([WORST, "build", extern_path, "--backend=wasm",
+                          "-o", extern_output], capture_output=True, text=True, timeout=10)
+    if res.returncode != 0 and not os.path.exists(extern_output):
+        ok("WASM rejects external calls without a declared runtime import")
+    else:
+        fail("WASM external-call guard",
+             f"returncode={res.returncode}, output_exists={os.path.exists(extern_output)}, stderr={res.stderr!r}")
+finally:
+    os.unlink(extern_path)
+    if os.path.exists(extern_output):
+        os.unlink(extern_output)
+
 print("\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
 for args, marker in [
