@@ -214,6 +214,7 @@ static void free_call_temps(CGC *c) {
     free(c->call_tmps);
     c->call_tmps = NULL;
     c->call_tmp_count = 0;
+    c->call_tmp_cap = 0;
 }
 
 static void pad(FILE *out, int indent) {
