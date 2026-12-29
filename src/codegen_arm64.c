@@ -13,13 +13,20 @@ typedef struct {
     ArmSlot slots[64];
     int slot_count;
     int lbl;
+    bool failed;
 } ArmCG;
 
 static int arm_slot(ArmCG *c, const char *name) {
     for (int i = 0; i < c->slot_count; i++) {
         if (strcmp(c->slots[i].name, name) == 0) return c->slots[i].offset;
     }
-    if (c->slot_count >= 64) return 0;
+    if (c->slot_count >= (int)(sizeof(c->slots) / sizeof(c->slots[0]))) {
+        if (!c->failed) {
+            fprintf(stderr, "WORST ARM64 backend: function exceeds the 64-slot local limit\\n");
+        }
+        c->failed = true;
+        return -1;
+    }
     int off = 16 + c->slot_count * 8;
     c->slots[c->slot_count].name = name;
     c->slots[c->slot_count].offset = off;
@@ -219,5 +226,9 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
     }
 
     fclose(f);
+    if (cg.failed) {
+        remove(out_asm_path);
+        return false;
+    }
     return true;
 }
