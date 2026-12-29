@@ -5,6 +5,21 @@
 
 #define MAX_PARSE_DEPTH 256
 
+static size_t parser_grow_capacity(size_t current, size_t element_size) {
+    size_t next;
+    if (element_size == 0 || current > SIZE_MAX / element_size ||
+        (current != 0 && current > SIZE_MAX / 2)) {
+        fprintf(stderr, "error: parser collection capacity overflow\\n");
+        exit(1);
+    }
+    next = current == 0 ? 8 : current * 2;
+    if (next > SIZE_MAX / element_size) {
+        fprintf(stderr, "error: parser collection capacity overflow\\n");
+        exit(1);
+    }
+    return next;
+}
+
 typedef struct {
     const Token *toks;
     size_t count;
@@ -122,7 +137,7 @@ static TypeSpec *parse_typespec(Parser *p) {
             ts->type_args = xmalloc(cap * sizeof(TypeSpec *));
             while (!check(p, TOK_GT) && !check(p, TOK_EOF)) {
                 if (ts->type_arg_count >= cap) {
-                    cap *= 2;
+                    cap = parser_grow_capacity(cap, sizeof(TypeSpec *));
                     ts->type_args = xrealloc(ts->type_args, cap * sizeof(TypeSpec *));
                 }
                 ts->type_args[ts->type_arg_count++] = parse_typespec(p);
@@ -201,7 +216,7 @@ static Expr *parse_primary(Parser *p) {
         res->u.array_lit.elems = xmalloc(cap * sizeof(Expr *));
         while (!check(p, TOK_RBRACKET) && !check(p, TOK_EOF)) {
             if (res->u.array_lit.elem_count >= cap) {
-                cap *= 2;
+                cap = parser_grow_capacity(cap, sizeof(Expr *));
                 res->u.array_lit.elems = xrealloc(res->u.array_lit.elems, cap * sizeof(Expr *));
             }
             res->u.array_lit.elems[res->u.array_lit.elem_count++] = parse_expr(p);
@@ -231,7 +246,7 @@ static Expr *parse_primary(Parser *p) {
                 expect(p, TOK_COLON, "':'");
                 Expr *fv = parse_expr(p);
                 if (res->u.struct_lit.field_count >= cap) {
-                    cap *= 2;
+                    cap = parser_grow_capacity(cap, sizeof(FieldInit));
                     res->u.struct_lit.fields = xrealloc(res->u.struct_lit.fields, cap * sizeof(FieldInit));
                 }
                 res->u.struct_lit.fields[res->u.struct_lit.field_count].name = xstrndup(fn->text, fn->len);
@@ -265,7 +280,7 @@ static Expr *parse_postfix(Parser *p) {
             call->u.call.args = xmalloc(cap * sizeof(Expr *));
             while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
                 if (call->u.call.arg_count >= cap) {
-                    cap *= 2;
+                    cap = parser_grow_capacity(cap, sizeof(Expr *));
                     call->u.call.args = xrealloc(call->u.call.args, cap * sizeof(Expr *));
                 }
                 call->u.call.args[call->u.call.arg_count++] = parse_expr(p);
@@ -284,7 +299,7 @@ static Expr *parse_postfix(Parser *p) {
                 mc->u.mcall.args = xmalloc(cap * sizeof(Expr *));
                 while (!check(p, TOK_RPAREN) && !check(p, TOK_EOF)) {
                     if (mc->u.mcall.arg_count >= cap) {
-                        cap *= 2;
+                        cap = parser_grow_capacity(cap, sizeof(Expr *));
                         mc->u.mcall.args = xrealloc(mc->u.mcall.args, cap * sizeof(Expr *));
                     }
                     mc->u.mcall.args[mc->u.mcall.arg_count++] = parse_expr(p);
@@ -435,7 +450,7 @@ static Stmt *parse_block(Parser *p) {
     blk->u.block.stmts = xmalloc(cap * sizeof(Stmt *));
     while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
         if (blk->u.block.count >= cap) {
-            cap *= 2;
+            cap = parser_grow_capacity(cap, sizeof(Stmt *));
             blk->u.block.stmts = xrealloc(blk->u.block.stmts, cap * sizeof(Stmt *));
         }
         blk->u.block.stmts[blk->u.block.count++] = parse_stmt(p);
@@ -517,7 +532,7 @@ static Stmt *parse_stmt(Parser *p) {
         res->u.match.arms = xmalloc(cap * sizeof(MatchArm));
         while (!check(p, TOK_RBRACE) && !check(p, TOK_EOF)) {
             if (res->u.match.arm_count >= cap) {
-                cap *= 2;
+                cap = parser_grow_capacity(cap, sizeof(MatchArm));
                 res->u.match.arms = xrealloc(res->u.match.arms, cap * sizeof(MatchArm));
             }
             MatchArm *arm = &res->u.match.arms[res->u.match.arm_count++];
@@ -581,7 +596,7 @@ static FnDecl parse_fn_decl(Parser *p, const char *impl_type, bool is_pub, bool 
         while (!check(p, TOK_GT) && !check(p, TOK_EOF)) {
             const Token *tp = expect(p, TOK_IDENT, "type parameter");
             if (fn.type_param_count >= cap) {
-                cap *= 2;
+                cap = parser_grow_capacity(cap, sizeof(char *));
                 fn.type_params = xrealloc(fn.type_params, cap * sizeof(char *));
             }
             fn.type_params[fn.type_param_count++] = xstrndup(tp->text, tp->len);
@@ -598,7 +613,7 @@ static FnDecl parse_fn_decl(Parser *p, const char *impl_type, bool is_pub, bool 
         expect(p, TOK_COLON, "':'");
         TypeSpec *pts = parse_typespec(p);
         if (fn.param_count >= pcap) {
-            pcap *= 2;
+            pcap = parser_grow_capacity(pcap, sizeof(Param));
             fn.params = xrealloc(fn.params, pcap * sizeof(Param));
         }
         fn.params[fn.param_count].name = xstrndup(pn->text, pn->len);
@@ -636,7 +651,7 @@ Program *parse_program(const TokenList *tokens) {
         } else if (match_tok(p, TOK_KW_IMPORT)) {
             const Token *in = expect(p, TOK_IDENT, "import name");
             if (prog->import_count >= ic) {
-                ic = ic ? ic * 2 : 8;
+                ic = parser_grow_capacity(ic, sizeof(char *));
                 prog->imports = xrealloc(prog->imports, ic * sizeof(char *));
             }
             prog->imports[prog->import_count++] = xstrndup(in->text, in->len);
@@ -652,7 +667,7 @@ Program *parse_program(const TokenList *tokens) {
             cd.init = parse_expr(p);
             expect(p, TOK_SEMI, "';'");
             if (prog->const_count >= cc) {
-                cc = cc ? cc * 2 : 8;
+                cc = parser_grow_capacity(cc, sizeof(ConstDecl));
                 prog->consts = xrealloc(prog->consts, cc * sizeof(ConstDecl));
             }
             prog->consts[prog->const_count++] = cd;
@@ -672,7 +687,7 @@ Program *parse_program(const TokenList *tokens) {
                 expect(p, TOK_COLON, "':'");
                 TypeSpec *fts = parse_typespec(p);
                 if (sd.field_count >= fcap) {
-                    fcap *= 2;
+                    fcap = parser_grow_capacity(fcap, sizeof(*sd.fields));
                     sd.fields = xrealloc(sd.fields, fcap * sizeof(*sd.fields));
                 }
                 sd.fields[sd.field_count].name = xstrndup(fn->text, fn->len);
@@ -682,7 +697,7 @@ Program *parse_program(const TokenList *tokens) {
             }
             expect(p, TOK_RBRACE, "'}'");
             if (prog->struct_count >= sc) {
-                sc = sc ? sc * 2 : 8;
+                sc = parser_grow_capacity(sc, sizeof(StructDecl));
                 prog->structs = xrealloc(prog->structs, sc * sizeof(StructDecl));
             }
             prog->structs[prog->struct_count++] = sd;
@@ -702,7 +717,7 @@ Program *parse_program(const TokenList *tokens) {
                     expect(p, TOK_RPAREN, "')'");
                 }
                 if (ed.variant_count >= vcap) {
-                    vcap *= 2;
+                    vcap = parser_grow_capacity(vcap, sizeof(*ed.variants));
                     ed.variants = xrealloc(ed.variants, vcap * sizeof(*ed.variants));
                 }
                 ed.variants[ed.variant_count].name = xstrndup(vn->text, vn->len);
@@ -712,7 +727,7 @@ Program *parse_program(const TokenList *tokens) {
             }
             expect(p, TOK_RBRACE, "'}'");
             if (prog->enum_count >= ec) {
-                ec = ec ? ec * 2 : 8;
+                ec = parser_grow_capacity(ec, sizeof(EnumDecl));
                 prog->enums = xrealloc(prog->enums, ec * sizeof(EnumDecl));
             }
             prog->enums[prog->enum_count++] = ed;
@@ -725,7 +740,7 @@ Program *parse_program(const TokenList *tokens) {
                 expect(p, TOK_KW_FN, "'fn'");
                 FnDecl m = parse_fn_decl(p, tname, mpub, false);
                 if (prog->fn_count >= fc) {
-                    fc = fc ? fc * 2 : 16;
+                    fc = parser_grow_capacity(fc, sizeof(FnDecl));
                     prog->fns = xrealloc(prog->fns, fc * sizeof(FnDecl));
                 }
                 prog->fns[prog->fn_count++] = m;
