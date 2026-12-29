@@ -211,6 +211,13 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
     for (size_t i = 0; i < prog->fn_count; i++) {
         const FnDecl *fn = &prog->fns[i];
         if (fn->is_extern || !fn->body) continue;
+        if (fn->param_count > 8) {
+            fprintf(stderr,
+                    "WORST ARM64 backend: function '%s' has %zu parameters; at most 8 are supported\\n",
+                    fn->name, fn->param_count);
+            cg.failed = true;
+            continue;
+        }
         cg.slot_count = 0;
         char ret_lbl[128];
         snprintf(ret_lbl, sizeof(ret_lbl), ".Lret_%s", fn->name);
