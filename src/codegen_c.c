@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <unistd.h>
 
 typedef struct {
@@ -19,7 +20,23 @@ typedef struct {
     size_t defer_count;
     CallTemps *call_tmps;
     size_t call_tmp_count;
+    size_t call_tmp_cap;
+    size_t defer_cap;
 } CGC;
+
+static size_t cgc_grow_capacity(size_t current, size_t initial, size_t element_size) {
+    if (element_size == 0 || current > SIZE_MAX / element_size ||
+        (current != 0 && current > SIZE_MAX / 2)) {
+        fprintf(stderr, "fatal: C codegen buffer capacity overflow\\n");
+        exit(1);
+    }
+    size_t next = current == 0 ? initial : current * 2;
+    if (next == 0 || next > SIZE_MAX / element_size) {
+        fprintf(stderr, "fatal: C codegen buffer capacity overflow\\n");
+        exit(1);
+    }
+    return next;
+}
 
 static void emit_c_type(FILE *out, const Type *t, const char *name) {
     if (!t) {
@@ -104,9 +121,22 @@ static void register_stmt_temps(CGC *c, Stmt *st) {
 }
 
 static void add_call_temps(CGC *c, Expr *call, bool method) {
-    size_t count = method ? call->u.mcall.arg_count + 1 : call->u.call.arg_count;
+    size_t arg_count = method ? call->u.mcall.arg_count : call->u.call.arg_count;
+    if (method && arg_count == SIZE_MAX) {
+        fprintf(stderr, "fatal: too many C call arguments\\n");
+        exit(1);
+    }
+    size_t count = method ? arg_count + 1 : arg_count;
     if (count == 0) return;
-    c->call_tmps = xrealloc(c->call_tmps, (c->call_tmp_count + 1) * sizeof(CallTemps));
+    if (count > (size_t)INT_MAX - (size_t)c->tmp_seq ||
+        count > SIZE_MAX / sizeof(int) || count > SIZE_MAX / sizeof(Type *)) {
+        fprintf(stderr, "fatal: C call temporary count overflow\\n");
+        exit(1);
+    }
+    if (c->call_tmp_count >= c->call_tmp_cap) {
+        c->call_tmp_cap = cgc_grow_capacity(c->call_tmp_cap, 8, sizeof(CallTemps));
+        c->call_tmps = xrealloc(c->call_tmps, c->call_tmp_cap * sizeof(CallTemps));
+    }
     CallTemps *entry = &c->call_tmps[c->call_tmp_count++];
     entry->call = call;
     entry->count = count;
@@ -613,7 +643,14 @@ static void emit_c_stmt(CGC *c, Stmt *st, int indent) {
             fputs("continue;\n", out);
             break;
         case STMT_DEFER:
-            c->defers = xrealloc(c->defers, (c->defer_count + 1) * sizeof(Stmt *));
+            if (c->defer_count == SIZE_MAX / sizeof(Stmt *)) {
+                fprintf(stderr, "fatal: too many deferred statements\\n");
+                exit(1);
+            }
+            if (c->defer_count >= c->defer_cap) {
+                c->defer_cap = cgc_grow_capacity(c->defer_cap, 8, sizeof(Stmt *));
+                c->defers = xrealloc(c->defers, c->defer_cap * sizeof(Stmt *));
+            }
             c->defers[c->defer_count++] = st->u.defer.stmt;
             break;
         case STMT_UNSAFE:
