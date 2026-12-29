@@ -745,10 +745,22 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     /* 4. Insert PHIs at the iterated dominance frontier of each variable.
      * Newly inserted PHIs are definitions and can force downstream PHIs. */
     size_t store_capacity = 0;
-    for (int b = 0; b < cap_nb; b++)
-        for (size_t ii = 0; ii < fn->blocks[b].count; ii++)
-            if (fn->blocks[b].insts[ii].op == IR_STORE_VAR)
-                store_capacity++;
+    for (int b = 0; b < cap_nb; b++) {
+        for (size_t ii = 0; ii < fn->blocks[b].count; ii++) {
+            if (fn->blocks[b].insts[ii].op != IR_STORE_VAR) continue;
+            if (store_capacity == SIZE_MAX) {
+                fprintf(stderr, "internal error: SSA symbol capacity overflow\\n");
+                exit(1);
+            }
+            store_capacity++;
+        }
+    }
+    /* symbol_count and its consumers use int indices. */
+    if (store_capacity > (size_t)INT_MAX ||
+        store_capacity > SIZE_MAX / sizeof(const char *)) {
+        fprintf(stderr, "internal error: too many SSA symbols\\n");
+        exit(1);
+    }
 
     const char **symbols = xmalloc((store_capacity ? store_capacity : 1) * sizeof(*symbols));
     int symbol_count = 0;
