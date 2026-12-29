@@ -307,13 +307,13 @@ bool codegen_wasm(const Program *prog, const char *out_wat_path) {
         size_t local_cap = 0;
         if (!count_local_candidates(fn->body, &local_cap) ||
             local_cap > SIZE_MAX / sizeof(const char *)) {
-            fprintf(stderr, "error: too many locals for WASM code generation\\n");
+            fprintf(stderr, "error: too many locals for WASM code generation\n");
             fclose(f);
             return false;
         }
         const char **locals = calloc(local_cap ? local_cap : 1, sizeof(const char *));
         if (!locals) {
-            fprintf(stderr, "error: out of memory collecting WASM locals\\n");
+            fprintf(stderr, "error: out of memory collecting WASM locals\n");
             fclose(f);
             return false;
         }
