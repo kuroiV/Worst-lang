@@ -90,7 +90,7 @@ static int ir_new_vreg(IrFunc *fn) {
         fprintf(stderr, "internal error: too many IR virtual registers\\n");
         exit(1);
     }
-    return ir_new_vreg(fn);
+    return fn->next_vreg++;
 }
 
 static int new_bb(IrFunc *fn) {
