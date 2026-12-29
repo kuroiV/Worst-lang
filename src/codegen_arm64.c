@@ -107,7 +107,10 @@ static void emit_arm_expr(ArmCG *c, const Expr *e) {
         }
         case EXPR_CALL: {
             size_t n = e->u.call.arg_count;
-            if (n > 8) n = 8;
+            if (n > 8) {
+                c->failed = true;
+                return;
+            }
             for (size_t i = 0; i < n; i++) {
                 emit_arm_expr(c, e->u.call.args[i]);
                 fprintf(c->out, "    str x0, [sp, #-16]!\n");
@@ -199,6 +202,68 @@ static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
     }
 }
 
+
+static bool arm_validate_expr(const Expr *e) {
+    if (!e) return true;
+    switch (e->kind) {
+        case EXPR_INT:
+        case EXPR_BOOL:
+        case EXPR_IDENT:
+            return true;
+        case EXPR_CAST:
+            return arm_validate_expr(e->u.cast.expr);
+        case EXPR_UNARY:
+            return arm_validate_expr(e->u.unary.rhs);
+        case EXPR_BINARY:
+            return arm_validate_expr(e->u.binary.lhs) &&
+                   arm_validate_expr(e->u.binary.rhs);
+        case EXPR_CALL:
+            if (e->u.call.arg_count > 8) return false;
+            for (size_t i = 0; i < e->u.call.arg_count; i++) {
+                if (!arm_validate_expr(e->u.call.args[i])) return false;
+            }
+            return true;
+        case EXPR_ASSIGN:
+            return e->u.assign.lhs &&
+                   e->u.assign.lhs->kind == EXPR_IDENT &&
+                   arm_validate_expr(e->u.assign.rhs);
+        default:
+            return false;
+    }
+}
+
+static bool arm_validate_stmt(const Stmt *st) {
+    if (!st) return true;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) {
+                if (!arm_validate_stmt(st->u.block.stmts[i])) return false;
+            }
+            return true;
+        case STMT_LET:
+            return arm_validate_expr(st->u.let.init);
+        case STMT_EXPR:
+            return arm_validate_expr(st->u.expr.expr);
+        case STMT_RETURN:
+            return arm_validate_expr(st->u.ret.expr);
+        case STMT_IF:
+            return arm_validate_expr(st->u.ifs.cond) &&
+                   arm_validate_stmt(st->u.ifs.then_br) &&
+                   arm_validate_stmt(st->u.ifs.else_br);
+        case STMT_WHILE:
+            return arm_validate_expr(st->u.whiles.cond) &&
+                   arm_validate_stmt(st->u.whiles.body);
+        case STMT_FOR:
+            return arm_validate_expr(st->u.fors.lo) &&
+                   arm_validate_expr(st->u.fors.hi) &&
+                   arm_validate_stmt(st->u.fors.body);
+        case STMT_UNSAFE:
+            return arm_validate_stmt(st->u.unsafe_blk.body);
+        default:
+            return false;
+    }
+}
+
 bool codegen_arm64(const Program *prog, const char *out_asm_path) {
     FILE *f = fopen(out_asm_path, "w");
     if (!f) return false;
@@ -207,6 +272,21 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
     ArmCG cg;
     memset(&cg, 0, sizeof(cg));
     cg.out = f;
+
+    /* Reject unsupported AST nodes before emitting potentially misleading
+       assembly. The ARM64 backend is experimental and intentionally partial. */
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *fn = &prog->fns[i];
+        if (fn->is_extern || !fn->body) continue;
+        if (strlen(fn->name) >= 128 || !arm_validate_stmt(fn->body)) {
+            fprintf(stderr,
+                    "WORST ARM64 backend: function '%s' uses an unsupported construct\\n",
+                    fn->name);
+            fclose(f);
+            remove(out_asm_path);
+            return false;
+        }
+    }
 
     for (size_t i = 0; i < prog->fn_count; i++) {
         const FnDecl *fn = &prog->fns[i];
