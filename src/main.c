@@ -334,14 +334,14 @@ static int compile_file(const char *argv0, const char *input_path, const char *o
 
     if (strcmp(backend, "wasm") == 0) {
         if (!codegen_wasm(prog, out_path)) {
-            fprintf(stderr, "error: wasm codegen failed (%s: %s)\n", out_path, strerror(errno));
+            fprintf(stderr, "error: wasm codegen failed to generate output: %s\n", out_path);
             return 1;
         }
         return 0;
     }
     if (strcmp(backend, "arm64") == 0) {
         if (!codegen_arm64(prog, out_path)) {
-            fprintf(stderr, "error: arm64 codegen failed (%s: %s)\n", out_path, strerror(errno));
+            fprintf(stderr, "error: arm64 codegen failed to generate output: %s\n", out_path);
             return 1;
         }
         return 0;
