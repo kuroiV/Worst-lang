@@ -261,7 +261,9 @@ static void emit_wasm_stmt(FILE *f, const Stmt *st, int ind) {
             emit_wasm_indent(f, ind + 1);
             fputs("(loop $hdr\n", f);
             emit_wasm_indent(f, ind + 2);
-            fprintf(f, "(br_if $exit (i64.ge_s (local.get $%s) ", st->u.fors.var);
+            fprintf(f, "(br_if $exit (i64.%s (local.get $%s) ",
+                    wasm_type_is_unsigned(st->u.fors.lo ? st->u.fors.lo->type : NULL)
+                        ? "ge_u" : "ge_s", st->u.fors.var);
             emit_wasm_expr(f, st->u.fors.hi);
             fputs("))\n", f);
             emit_wasm_stmt(f, st->u.fors.body, ind + 2);
@@ -299,7 +301,72 @@ static void emit_wasm_stmt(FILE *f, const Stmt *st, int ind) {
     }
 }
 
+
+static bool wasm_validate_expr(const Expr *e) {
+    if (!e) return true;
+    switch (e->kind) {
+        case EXPR_INT: case EXPR_BOOL: case EXPR_IDENT:
+            return true;
+        case EXPR_UNARY:
+            return e->u.unary.op == TOK_MINUS && wasm_validate_expr(e->u.unary.rhs);
+        case EXPR_BINARY:
+            switch (e->u.binary.op) {
+                case TOK_PLUS: case TOK_MINUS: case TOK_STAR: case TOK_SLASH:
+                case TOK_PERCENT: case TOK_AMP: case TOK_PIPE: case TOK_CARET:
+                case TOK_SHL: case TOK_SHR: case TOK_EQEQ: case TOK_NEQ:
+                case TOK_LT: case TOK_LE: case TOK_GT: case TOK_GE:
+                case TOK_ANDAND: case TOK_OROR: break;
+                default: return false;
+            }
+            return wasm_validate_expr(e->u.binary.lhs) && wasm_validate_expr(e->u.binary.rhs);
+        case EXPR_CALL:
+            if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT) return false;
+            for (size_t i = 0; i < e->u.call.arg_count; i++)
+                if (!wasm_validate_expr(e->u.call.args[i])) return false;
+            return true;
+        case EXPR_ASSIGN:
+            return e->u.assign.op == TOK_EQ && e->u.assign.lhs &&
+                   e->u.assign.lhs->kind == EXPR_IDENT &&
+                   wasm_validate_expr(e->u.assign.rhs);
+        default: return false;
+    }
+}
+
+static bool wasm_validate_stmt(const Stmt *st) {
+    if (!st) return true;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++)
+                if (!wasm_validate_stmt(st->u.block.stmts[i])) return false;
+            return true;
+        case STMT_LET: return wasm_validate_expr(st->u.let.init);
+        case STMT_EXPR: return wasm_validate_expr(st->u.expr.expr);
+        case STMT_RETURN: return wasm_validate_expr(st->u.ret.expr);
+        case STMT_IF:
+            return wasm_validate_expr(st->u.ifs.cond) &&
+                   wasm_validate_stmt(st->u.ifs.then_br) &&
+                   wasm_validate_stmt(st->u.ifs.else_br);
+        case STMT_WHILE:
+            return wasm_validate_expr(st->u.whiles.cond) &&
+                   wasm_validate_stmt(st->u.whiles.body);
+        case STMT_FOR:
+            return wasm_validate_expr(st->u.fors.lo) &&
+                   wasm_validate_expr(st->u.fors.hi) &&
+                   wasm_validate_stmt(st->u.fors.body);
+        case STMT_UNSAFE: return wasm_validate_stmt(st->u.unsafe_blk.body);
+        default: return false;
+    }
+}
+
 bool codegen_wasm(const Program *prog, const char *out_wat_path) {
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *fn = &prog->fns[i];
+        if (!fn->is_extern && fn->body && !wasm_validate_stmt(fn->body)) {
+            fprintf(stderr, "WORST WASM backend: function '%s' uses an unsupported construct\\n", fn->name);
+            remove(out_wat_path);
+            return false;
+        }
+    }
     FILE *f = fopen(out_wat_path, "w");
     if (!f) return false;
 
