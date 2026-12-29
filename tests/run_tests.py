@@ -560,6 +560,35 @@ else:
     if os.path.exists(wasm_unsupported_output):
         os.unlink(wasm_unsupported_output)
 
+print("\n=== 8a.3 Experimental WASM Local-Name Collision Guard ===")
+shadow_source = """module main;
+fn main() -> i64 {
+    let value: i64 = 1;
+    {
+        let value: i64 = 2;
+    }
+    return value;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(shadow_source)
+    shadow_path = tf.name
+shadow_output = os.path.join(tempfile.gettempdir(), "worst_wasm_shadowed_local.wat")
+try:
+    if os.path.exists(shadow_output):
+        os.unlink(shadow_output)
+    res = subprocess.run([WORST, "build", shadow_path, "--backend=wasm",
+                          "-o", shadow_output], capture_output=True, text=True, timeout=10)
+    if res.returncode != 0 and not os.path.exists(shadow_output):
+        ok("WASM rejects shadowed locals instead of aliasing distinct variables")
+    else:
+        fail("WASM shadowed-local guard",
+             f"returncode={res.returncode}, output_exists={os.path.exists(shadow_output)}, stderr={res.stderr!r}")
+finally:
+    os.unlink(shadow_path)
+    if os.path.exists(shadow_output):
+        os.unlink(shadow_output)
+
 print("\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
 for args, marker in [
