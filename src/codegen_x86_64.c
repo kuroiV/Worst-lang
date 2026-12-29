@@ -23,6 +23,7 @@ typedef struct {
 typedef struct {
     char **names;
     size_t count;
+    size_t cap;
 } AddrTakenSet;
 
 typedef struct {
@@ -40,14 +41,30 @@ typedef struct {
     int cont_lbl;
     StrLit *strs;
     size_t str_count;
+    size_t str_cap;
     const FnDecl *cur_fn;
     Stmt **defers;
     size_t defer_count;
+    size_t defer_cap;
     AddrTakenSet addr_taken;
     bool compact_frame;
     const char *dwarf_file;
     int last_dwarf_line;
 } CG64;
+
+static size_t cg64_grow_capacity(size_t current, size_t initial, size_t element_size) {
+    if (element_size == 0 || current > SIZE_MAX / element_size ||
+        (current != 0 && current > SIZE_MAX / 2)) {
+        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\\n");
+        exit(1);
+    }
+    size_t next = current == 0 ? initial : current * 2;
+    if (next == 0 || next > SIZE_MAX / element_size) {
+        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\\n");
+        exit(1);
+    }
+    return next;
+}
 
 static int new_lbl(CG64 *c) {
     return c->label_seq++;
@@ -58,7 +75,10 @@ static void mark_addr_taken(AddrTakenSet *at, const char *name) {
     for (size_t i = 0; i < at->count; i++) {
         if (strcmp(at->names[i], name) == 0) return;
     }
-    at->names = xrealloc(at->names, (at->count + 1) * sizeof(char *));
+    if (at->count >= at->cap) {
+        at->cap = cg64_grow_capacity(at->cap, 16, sizeof(char *));
+        at->names = xrealloc(at->names, at->cap * sizeof(char *));
+    }
     at->names[at->count++] = xstrdup(name);
 }
 
@@ -165,7 +185,10 @@ static int add_str(CG64 *c, const char *s) {
         if (strcmp(c->strs[i].text, s) == 0) return (int)i;
     }
     int id = (int)c->str_count;
-    c->strs = xrealloc(c->strs, (c->str_count + 1) * sizeof(StrLit));
+    if (c->str_count >= c->str_cap) {
+        c->str_cap = cg64_grow_capacity(c->str_cap, 16, sizeof(StrLit));
+        c->strs = xrealloc(c->strs, c->str_cap * sizeof(StrLit));
+    }
     char buf[32];
     snprintf(buf, sizeof(buf), ".Lstr_%d", id);
     c->strs[id].label = xstrdup(buf);
@@ -188,7 +211,7 @@ static int alloc_local(CG64 *c, const char *name, Type *t) {
     if (name && can_reg_alloc(c, name, t)) {
         int ridx = c->used_regs++;
         if (c->local_count >= c->local_cap) {
-            c->local_cap = c->local_cap ? c->local_cap * 2 : 64;
+            c->local_cap = cg64_grow_capacity(c->local_cap, 64, sizeof(LocalSlot));
             c->locals = xrealloc(c->locals, c->local_cap * sizeof(LocalSlot));
         }
         c->locals[c->local_count].name = xstrdup(name);
@@ -202,7 +225,7 @@ static int alloc_local(CG64 *c, const char *name, Type *t) {
     if (name && t && t->kind == TY_F64 && c->used_xmm < 8 && !is_addr_taken(&c->addr_taken, name)) {
         int xidx = c->used_xmm++;
         if (c->local_count >= c->local_cap) {
-            c->local_cap = c->local_cap ? c->local_cap * 2 : 64;
+            c->local_cap = cg64_grow_capacity(c->local_cap, 64, sizeof(LocalSlot));
             c->locals = xrealloc(c->locals, c->local_cap * sizeof(LocalSlot));
         }
         c->locals[c->local_count].name = xstrdup(name);
@@ -220,7 +243,7 @@ static int alloc_local(CG64 *c, const char *name, Type *t) {
     int off = -c->stack_bytes;
     if (name) {
         if (c->local_count >= c->local_cap) {
-            c->local_cap = c->local_cap ? c->local_cap * 2 : 64;
+            c->local_cap = cg64_grow_capacity(c->local_cap, 64, sizeof(LocalSlot));
             c->locals = xrealloc(c->locals, c->local_cap * sizeof(LocalSlot));
         }
         c->locals[c->local_count].name = xstrdup(name);
@@ -2272,7 +2295,10 @@ static void emit_stmt(CG64 *c, Stmt *st) {
             fprintf(c->out, "    jmp .L%d\n", c->cont_lbl);
             break;
         case STMT_DEFER:
-            c->defers = xrealloc(c->defers, (c->defer_count + 1) * sizeof(Stmt *));
+            if (c->defer_count >= c->defer_cap) {
+                c->defer_cap = cg64_grow_capacity(c->defer_cap, 16, sizeof(Stmt *));
+                c->defers = xrealloc(c->defers, c->defer_cap * sizeof(Stmt *));
+            }
             c->defers[c->defer_count++] = st->u.defer.stmt;
             break;
         case STMT_UNSAFE:
