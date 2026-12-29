@@ -345,12 +345,12 @@ static bool wasm_validate_expr(const Program *prog, const Expr *e) {
             if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT ||
                 !wasm_call_is_supported(prog, e)) return false;
             for (size_t i = 0; i < e->u.call.arg_count; i++)
-                if (!wasm_validate_expr(e->u.call.args[i])) return false;
+                if (!wasm_validate_expr(prog, e->u.call.args[i])) return false;
             return true;
         case EXPR_ASSIGN:
             return e->u.assign.op == TOK_EQ && e->u.assign.lhs &&
                    e->u.assign.lhs->kind == EXPR_IDENT &&
-                   wasm_validate_expr(e->u.assign.rhs);
+                   wasm_validate_expr(prog, e->u.assign.rhs);
         default: return false;
     }
 }
@@ -366,17 +366,17 @@ static bool wasm_validate_stmt(const Program *prog, const Stmt *st) {
         case STMT_EXPR: return wasm_validate_expr(prog, st->u.expr.expr);
         case STMT_RETURN: return wasm_validate_expr(prog, st->u.ret.expr);
         case STMT_IF:
-            return wasm_validate_expr(st->u.ifs.cond) &&
+            return wasm_validate_expr(prog, st->u.ifs.cond) &&
                    wasm_validate_stmt(prog, st->u.ifs.then_br) &&
                    wasm_validate_stmt(prog, st->u.ifs.else_br);
         case STMT_WHILE:
-            return wasm_validate_expr(st->u.whiles.cond) &&
-                   wasm_validate_stmt(st->u.whiles.body);
+            return wasm_validate_expr(prog, st->u.whiles.cond) &&
+                   wasm_validate_stmt(prog, st->u.whiles.body);
         case STMT_FOR:
-            return wasm_validate_expr(st->u.fors.lo) &&
-                   wasm_validate_expr(st->u.fors.hi) &&
-                   wasm_validate_stmt(st->u.fors.body);
-        case STMT_UNSAFE: return wasm_validate_stmt(st->u.unsafe_blk.body);
+            return wasm_validate_expr(prog, st->u.fors.lo) &&
+                   wasm_validate_expr(prog, st->u.fors.hi) &&
+                   wasm_validate_stmt(prog, st->u.fors.body);
+        case STMT_UNSAFE: return wasm_validate_stmt(prog, st->u.unsafe_blk.body);
         default: return false;
     }
 }
