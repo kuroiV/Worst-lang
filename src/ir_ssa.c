@@ -1413,7 +1413,9 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
     /* Validate container invariants before any verifier traversal or allocation. */
     for (size_t bi = 0; bi < fn->block_count; bi++) {
         const IrBlock *bb = &fn->blocks[bi];
-        if (bb->count > bb->cap || (bb->count > 0 && !bb->insts) ||
+        /* Instruction positions are stored as int in def_pos below. */
+        if (bb->count > (size_t)INT_MAX ||
+            bb->count > bb->cap || (bb->count > 0 && !bb->insts) ||
             bb->pred_count < 0 || bb->pred_count > bb->pred_cap ||
             (bb->pred_count > 0 && !bb->preds))
             return 0;
