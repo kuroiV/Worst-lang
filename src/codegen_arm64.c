@@ -213,18 +213,33 @@ static bool arm_validate_expr(const Expr *e) {
         case EXPR_CAST:
             return arm_validate_expr(e->u.cast.expr);
         case EXPR_UNARY:
-            return arm_validate_expr(e->u.unary.rhs);
+            return e->u.unary.op == TOK_MINUS &&
+                   arm_validate_expr(e->u.unary.rhs);
         case EXPR_BINARY:
+            switch (e->u.binary.op) {
+                case TOK_PLUS: case TOK_MINUS: case TOK_STAR:
+                case TOK_SLASH: case TOK_PERCENT: case TOK_AMP:
+                case TOK_PIPE: case TOK_CARET: case TOK_SHL:
+                case TOK_SHR: case TOK_EQEQ: case TOK_NEQ:
+                case TOK_LT: case TOK_LE: case TOK_GT: case TOK_GE:
+                case TOK_ANDAND: case TOK_OROR:
+                    break;
+                default:
+                    return false;
+            }
             return arm_validate_expr(e->u.binary.lhs) &&
                    arm_validate_expr(e->u.binary.rhs);
         case EXPR_CALL:
-            if (e->u.call.arg_count > 8) return false;
+            if (e->u.call.arg_count > 8 ||
+                !e->u.call.callee ||
+                e->u.call.callee->kind != EXPR_IDENT) return false;
             for (size_t i = 0; i < e->u.call.arg_count; i++) {
                 if (!arm_validate_expr(e->u.call.args[i])) return false;
             }
             return true;
         case EXPR_ASSIGN:
-            return e->u.assign.lhs &&
+            return e->u.assign.op == TOK_EQ &&
+                   e->u.assign.lhs &&
                    e->u.assign.lhs->kind == EXPR_IDENT &&
                    arm_validate_expr(e->u.assign.rhs);
         default:
