@@ -22,7 +22,7 @@ static int arm_slot(ArmCG *c, const char *name) {
     }
     if (c->slot_count >= (int)(sizeof(c->slots) / sizeof(c->slots[0]))) {
         if (!c->failed) {
-            fprintf(stderr, "WORST ARM64 backend: function exceeds the 64-slot local limit\\n");
+            fprintf(stderr, "WORST ARM64 backend: function exceeds the 64-slot local limit\n");
         }
         c->failed = true;
         return -1;
@@ -204,7 +204,7 @@ static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
             fprintf(c->out, "    str x0, [x29, #%d]\n", off);
             fprintf(c->out, ".Larm%d:\n", lhdr);
             emit_arm_expr(c, st->u.fors.hi);
-            fprintf(c->out, "    ldr x1, [x29, #%d]\\n    cmp x1, x0\\n    %s .Larm%d\\n",
+            fprintf(c->out, "    ldr x1, [x29, #%d]\n    cmp x1, x0\n    %s .Larm%d\n",
                     off, arm_type_is_unsigned(st->u.fors.lo ? st->u.fors.lo->type : NULL)
                              ? "b.hs" : "b.ge", lend);
             emit_arm_stmt(c, st->u.fors.body, ret_lbl);
@@ -323,7 +323,7 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
         if (fn->is_extern || !fn->body) continue;
         if (strlen(fn->name) >= 128 || !arm_validate_stmt(fn->body)) {
             fprintf(stderr,
-                    "WORST ARM64 backend: function '%s' uses an unsupported construct\\n",
+                    "WORST ARM64 backend: function '%s' uses an unsupported construct\n",
                     fn->name);
             fclose(f);
             remove(out_asm_path);
@@ -336,7 +336,7 @@ bool codegen_arm64(const Program *prog, const char *out_asm_path) {
         if (fn->is_extern || !fn->body) continue;
         if (fn->param_count > 8) {
             fprintf(stderr,
-                    "WORST ARM64 backend: function '%s' has %zu parameters; at most 8 are supported\\n",
+                    "WORST ARM64 backend: function '%s' has %zu parameters; at most 8 are supported\n",
                     fn->name, fn->param_count);
             cg.failed = true;
             continue;
