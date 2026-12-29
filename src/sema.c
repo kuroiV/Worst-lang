@@ -7,12 +7,12 @@
 static size_t sema_grow_capacity(size_t current, size_t initial, size_t element_size) {
     if (element_size == 0 || current > SIZE_MAX / element_size ||
         (current != 0 && current > SIZE_MAX / 2)) {
-        fprintf(stderr, "fatal: semantic table capacity overflow\\n");
+        fprintf(stderr, "fatal: semantic table capacity overflow\n");
         exit(1);
     }
     size_t next = current == 0 ? initial : current * 2;
     if (next == 0 || next > SIZE_MAX / element_size) {
-        fprintf(stderr, "fatal: semantic table capacity overflow\\n");
+        fprintf(stderr, "fatal: semantic table capacity overflow\n");
         exit(1);
     }
     return next;
@@ -81,7 +81,7 @@ Type *type_array(Type *elem, size_t len) {
     t->is_own = elem->is_own;
     t->align = elem->align ? elem->align : 1;
     if (elem->size != 0 && len > SIZE_MAX / elem->size) {
-        fprintf(stderr, "fatal: array type size overflow\\n");
+        fprintf(stderr, "fatal: array type size overflow\n");
         exit(1);
     }
     t->size = elem->size * len;
@@ -249,7 +249,7 @@ typedef struct {
 
 static void add_type(Sema *s, const char *name, Type *t) {
     if (s->type_count == SIZE_MAX / sizeof(TypeEntry)) {
-        fprintf(stderr, "fatal: too many semantic types\\n");
+        fprintf(stderr, "fatal: too many semantic types\n");
         exit(1);
     }
     s->types = xrealloc(s->types, (s->type_count + 1) * sizeof(TypeEntry));
@@ -359,7 +359,7 @@ static void register_builtin_fn(Sema *s, const char *name, Type *ret, int nparam
     }
     va_end(ap);
     if (s->fn_count == SIZE_MAX / sizeof(FnSig)) {
-        fprintf(stderr, "fatal: too many semantic functions\\n");
+        fprintf(stderr, "fatal: too many semantic functions\n");
         exit(1);
     }
     s->fns = xrealloc(s->fns, (s->fn_count + 1) * sizeof(FnSig));
@@ -1348,7 +1348,7 @@ bool sema_analyze(Program *prog) {
             sig.param_types[p] = fn->params[p].resolved_type;
         }
         if (s.fn_count == SIZE_MAX / sizeof(FnSig)) {
-            fprintf(stderr, "fatal: too many semantic functions\\n");
+            fprintf(stderr, "fatal: too many semantic functions\n");
             exit(1);
         }
         s.fns = xrealloc(s.fns, (s.fn_count + 1) * sizeof(FnSig));
