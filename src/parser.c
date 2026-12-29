@@ -9,12 +9,12 @@ static size_t parser_grow_capacity(size_t current, size_t element_size) {
     size_t next;
     if (element_size == 0 || current > SIZE_MAX / element_size ||
         (current != 0 && current > SIZE_MAX / 2)) {
-        fprintf(stderr, "error: parser collection capacity overflow\\n");
+        fprintf(stderr, "error: parser collection capacity overflow\n");
         exit(1);
     }
     next = current == 0 ? 8 : current * 2;
     if (next > SIZE_MAX / element_size) {
-        fprintf(stderr, "error: parser collection capacity overflow\\n");
+        fprintf(stderr, "error: parser collection capacity overflow\n");
         exit(1);
     }
     return next;
