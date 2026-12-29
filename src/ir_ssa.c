@@ -1359,12 +1359,28 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                     (in->b < 0 || in->b >= nb || in->imm < 0 || in->imm >= nb))
                     ok = 0;
             }
+            /* Definitions must have a destination; side-effect/control ops must not. */
+            switch (in->op) {
+                case IR_CONST:
+                case IR_PARAM:
+                case IR_COPY:
+                case IR_BINOP:
+                case IR_UNOP:
+                case IR_CALL:
+                case IR_LOAD_VAR:
+                case IR_PHI:
+                    if (in->dst < 0) ok = 0;
+                    break;
+                case IR_STORE_VAR:
+                case IR_BR:
+                case IR_CBR:
+                case IR_RET:
+                    if (in->dst != -1) ok = 0;
+                    break;
+                case IR_NOP:
+                    break;
+            }
             if (in->dst < -1) ok = 0;
-            if ((in->op == IR_CONST || in->op == IR_PARAM ||
-                 in->op == IR_COPY || in->op == IR_BINOP ||
-                 in->op == IR_UNOP || in->op == IR_LOAD_VAR ||
-                 in->op == IR_PHI) && in->dst < 0)
-                ok = 0;
             if (in->dst >= 0) {
                 if (in->dst >= nv || def_block[in->dst] >= 0) {
                     ok = 0;
