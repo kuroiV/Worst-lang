@@ -521,8 +521,11 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
 }
 
 static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
+    if (!fn || fn->block_count == 0 ||
+        fn->block_count > (size_t)INT_MAX)
+        return;
     int nb = (int)fn->block_count;
-    if (nb <= 0) return;
+    if ((size_t)nb > SIZE_MAX / sizeof(int)) return;
 
     /* 1. Collect predecessor edges from each block's actual terminator. */
     for (int bi = 0; bi < nb; bi++) {
@@ -566,6 +569,12 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     }
 
     size_t words = ((size_t)nb + 63u) / 64u;
+    if (words == 0 || (size_t)nb > SIZE_MAX / words ||
+        (size_t)nb * words > SIZE_MAX / sizeof(uint64_t)) {
+        free(queue);
+        free(reachable);
+        return;
+    }
     uint64_t *dom = xcalloc((size_t)nb * words, sizeof(uint64_t));
     uint64_t *next_dom = xcalloc(words, sizeof(uint64_t));
     for (int b = 0; b < nb; b++) {
