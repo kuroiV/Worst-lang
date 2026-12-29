@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef struct {
     Expr *call;
@@ -722,7 +723,21 @@ bool codegen_c(const Program *prog, const char *out_c_path) {
             }
             fputs(")\n", f);
         }
-        emit_c_stmt(&c, fn->body, 0);
+        char *ssa_body = ir_codegen_c_body(prog, fn);
+        if (ssa_body) {
+            fputs(ssa_body, f);
+            free(ssa_body);
+        } else {
+            const char *require_ssa = getenv("WORST_SSA_C_REQUIRED");
+            if (require_ssa && strcmp(require_ssa, "1") == 0) {
+                fprintf(stderr, "error: function '%s' is outside the SSA C backend subset\n", fname);
+                free_call_temps(&c);
+                fclose(f);
+                unlink(out_c_path);
+                return false;
+            }
+            emit_c_stmt(&c, fn->body, 0);
+        }
         fputc('\n', f);
     }
     free_call_temps(&c);

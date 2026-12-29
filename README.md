@@ -58,6 +58,8 @@ Raw-pointer dereference and raw-pointer indexing require `unsafe`. That marks co
 
 The compiler has an x86-64 System V assembly backend and a C11 lowering backend. The C backend can use GCC or Clang as the downstream compiler. ARM64 and WASM code-generation work is present but remains experimental and target-dependent.
 
+The verified SSA pipeline now feeds both production backends for a conservative scalar subset (i64/bool values, direct calls to declared functions, branches, and loops). The x86-64 path uses the DSATUR allocation result with callee-saved registers and spill slots. Functions outside this supported subset safely fall back to the existing AST-based emitters; ARM64 and WASM remain experimental. Floating-point (`f32`/`f64`) functions also remain on the AST fallback until typed SSA values and floating-point register allocation are implemented; strict SSA-mode tests enforce this boundary.
+
 ---
 
 ## A real program
@@ -130,6 +132,10 @@ The Makefile uses GCC by default. Select another C compiler for the compiler bui
 make clean
 make CC=clang
 ```
+
+## Product roadmap
+
+The prioritized engineering direction is documented in [docs/ROADMAP_PRODUCT.md](docs/ROADMAP_PRODUCT.md). It prioritizes compiler correctness, memory safety, developer tooling, verification, portability, and a dependable package ecosystem; optional GPU/UI/self-hosting work is deliberately deferred until the core is trustworthy.
 
 ## Compiler workflow
 
@@ -265,7 +271,9 @@ tests/pass/   Executable conformance programs
 tests/fail/   Programs that must be rejected by semantic/lexer checks
 tools/        Experimental LSP and developer utilities
 benchmarks/   Benchmark inputs, harness, and recorded measurements
-docs/         Language spec, memory model, bootstrap, roadmap, reports
+docs/         Language guides, specifications, and engineering records
+  releases/    Version changelogs and release notes
+  reports/     Historical audits and development reports
 assets/       Project banner and artwork
 ```
 
@@ -277,7 +285,10 @@ The most important design documents are deliberately candid about incomplete gua
 - [Memory model and adversarial audit](docs/MEMORY_MODEL.md) — exactly what ownership and borrow analysis does and does not cover.
 - [Bootstrap and self-hosting](docs/BOOTSTRAP.md) — Stage 0 implementation and the planned Stage 1/Stage 2 path.
 - [Benchmark report](docs/BENCHMARK_REPORT.md) — methodology and recorded measurements.
-- [Development changelog](CHANGELOG_0.2.0_DEV.md) — implementation notes and explicit non-goals.
+- [Development changelog](docs/releases/CHANGELOG_0.2.0_DEV.md) — implementation notes and explicit non-goals.
+
+- [Repository structure](docs/PROJECT_STRUCTURE.md) — directory ownership and file-placement rules.
+
 
 ## Contributing
 

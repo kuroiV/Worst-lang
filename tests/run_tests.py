@@ -364,7 +364,7 @@ for case_name, case_source, expected_message in overflow_cases:
     finally:
         os.unlink(case_path)
 
-print("\\n=== 6d. Runtime POSIX socket failure handling ===")
+print("\n=== 6d. Runtime POSIX socket failure handling ===")
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 runtime_test_src = os.path.join(os.path.dirname(__file__), "runtime_net_sigpipe.c")
 runtime_test_bin = os.path.join(tempfile.gettempdir(), "worst_runtime_net_sigpipe_test")
@@ -507,7 +507,7 @@ for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
     else:
         fail(f"cli {' '.join(args[:2])}", res.stderr)
 
-print("\\n=== 8a. Experimental Backend Codegen Semantics ===")
+print("\n=== 8a. Experimental Backend Codegen Semantics ===")
 backend_fixture = "tests/pass/48_backend_integer_semantics.wr"
 for backend, suffix, expected in [
     ("wasm", "wat", ["i64.div_u", "i64.rem_u", "i64.shr_u", "i64.lt_u",
@@ -534,7 +534,7 @@ for backend, suffix, expected in [
             os.unlink(output)
 
 
-print("\\n=== 8b. Indentation Syntax Tooling Integration ===")
+print("\n=== 8b. Indentation Syntax Tooling Integration ===")
 indent_fixture = "tests/pass/42_indentation_blocks.wr"
 for args, marker in [
     (["check", indent_fixture], None),
@@ -760,7 +760,7 @@ for label, expression, expected_op in overflow_ir_cases:
         os.unlink(ir_path)
 
 
-print("\\n=== 13. Nested-loop LICM preheader regression ===")
+print("\n=== 13. Nested-loop LICM preheader regression ===")
 nested_loop_source = """module main;
 fn main() -> i64 {
     let mut i: i64 = 0;
@@ -799,7 +799,7 @@ try:
 finally:
     os.unlink(nested_loop_path)
 
-print("\\n=== 14. SSA diamond PHI incoming-value regression ===")
+print("\n=== 14. SSA diamond PHI incoming-value regression ===")
 ssa_diamond_source = """module main;
 fn main() -> i64 {
     let mut value: i64 = 1;
@@ -856,6 +856,392 @@ try:
 finally:
     os.unlink(ssa_loop_path)
 
+
+print("\n=== 16. SSA nested-loop iterated-frontier regression ===")
+ssa_nested_source = """module main;
+fn main() -> i64 {
+    let mut x: i64 = 0;
+    let mut i: i64 = 0;
+    while i < 2 {
+        let mut j: i64 = 0;
+        while j < 2 {
+            if j == 1 {
+                x = x + 1;
+            } else {
+                x = x + 2;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return x;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_nested_source)
+    ssa_nested_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_nested_path],
+                         capture_output=True, text=True, timeout=10)
+    phi_lines = [line for line in res.stdout.splitlines()
+                 if " = phi @x." in line]
+    complete_phis = [line for line in phi_lines
+                     if "undef" not in line and len(re.findall(r"\[bb\d+:%v\d+\]", line)) >= 2]
+    if (res.returncode == 0 and res.stdout.splitlines() and
+            "verify=ok" in res.stdout.splitlines()[0] and
+            "alloc=ok" in res.stdout.splitlines()[0] and
+            len(phi_lines) >= 2 and complete_phis):
+        ok("ssa_nested_loop_places_iterated_frontier_phis")
+    else:
+        fail("ssa_nested_loop_places_iterated_frontier_phis",
+             f"rc={res.returncode} phis={phi_lines!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_nested_path)
+
+
+print("\n=== 17. SSA CFG larger than 64 blocks ===")
+ssa_large_source = "module main;\nfn main() -> i64 {\n    let mut x: i64 = 0;\n"
+for _ in range(300):
+    ssa_large_source += "    if 1 == 1 { x = x + 1; }\n"
+ssa_large_source += "    return x;\n}\n"
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_large_source)
+    ssa_large_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_large_path],
+                         capture_output=True, text=True, timeout=15)
+    header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
+    block_match = re.search(r"blocks=(\d+)", header)
+    phi_match = re.search(r"phis=(\d+)", header)
+    block_count = int(block_match.group(1)) if block_match else 0
+    phi_count = int(phi_match.group(1)) if phi_match else 0
+    phi_lines = [line for line in res.stdout.splitlines() if " = phi @x." in line]
+    if (res.returncode == 0 and "verify=ok" in header and
+            "alloc=ok" in header and block_count > 64 and phi_count >= 300 and
+            len(phi_lines) >= 300 and all("undef" not in line for line in phi_lines)):
+        ok("ssa_deep_cfg_iterative_ssa_renaming")
+    else:
+        fail("ssa_deep_cfg_iterative_ssa_renaming",
+             f"rc={res.returncode} blocks={block_count} phis={phi_count} "
+             f"phi_lines={len(phi_lines)} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_large_path)
+
+
+print("\n=== 18. SSA with more than 64 distinct variables ===")
+ssa_many_vars = ["module main;", "fn main() -> i64 {"]
+for n in range(70):
+    ssa_many_vars.append(f"    let mut v{n}: i64 = 0;")
+for n in range(70):
+    ssa_many_vars.append(f"    if 1 == 1 {{ v{n} = v{n} + 1; }}")
+ssa_many_vars.append("    return " + " + ".join(f"v{n}" for n in range(70)) + ";")
+ssa_many_vars.append("}")
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write("\n".join(ssa_many_vars) + "\n")
+    ssa_many_vars_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_many_vars_path],
+                         capture_output=True, text=True, timeout=15)
+    header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
+    phi_match = re.search(r"phis=(\d+)", header)
+    phi_count = int(phi_match.group(1)) if phi_match else 0
+    phi_lines = [line for line in res.stdout.splitlines() if " = phi @v" in line]
+    if (res.returncode == 0 and "verify=ok" in header and
+            "alloc=ok" in header and phi_count >= 70 and len(phi_lines) >= 70 and
+            all("undef" not in line for line in phi_lines)):
+        ok("ssa_more_than_64_distinct_variables")
+    else:
+        fail("ssa_more_than_64_distinct_variables",
+             f"rc={res.returncode} phis={phi_count} phi_lines={len(phi_lines)} "
+             f"stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_many_vars_path)
+
+
+
+
+print("\n=== 19. IR preserves all call arguments beyond eight ===")
+ssa_call_source = """module main;
+fn sum9(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> i64 {
+    return a + b + c + d + e + f + g + h + i;
+}
+fn main() -> i64 {
+    return sum9(1, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_call_source)
+    ssa_call_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_call_path],
+                         capture_output=True, text=True, timeout=10)
+    call_match = re.search(r"call @sum9\(([^)]*)\)", res.stdout)
+    call_args = [arg.strip() for arg in call_match.group(1).split(",")] if call_match else []
+    header = next((line for line in res.stdout.splitlines() if "fn @main" in line), "")
+    if res.returncode == 0 and len(call_args) == 9 and "verify=ok" in header and "alloc=ok" in header:
+        ok("ir_call_preserves_more_than_eight_arguments")
+    else:
+        fail("ir_call_preserves_more_than_eight_arguments",
+             f"rc={res.returncode} args={call_args!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_call_path)
+
+
+print("\n=== 20. IR does not add branches after returns ===")
+ssa_return_source = """module main;
+fn main() -> i64 {
+    let mut value: i64 = 0;
+    if 1 == 1 {
+        return 7;
+    } else {
+        value = 2;
+    }
+    return value;
+}
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".wr", delete=False) as tf:
+    tf.write(ssa_return_source)
+    ssa_return_path = tf.name
+try:
+    res = subprocess.run([WORST, "ir", ssa_return_path],
+                         capture_output=True, text=True, timeout=10)
+    blocks = re.split(r"(?m)^  bb\d+:.*$", res.stdout)
+    terminator_ok = True
+    for block in blocks[1:]:
+        instructions = [line.strip() for line in block.splitlines() if line.startswith("    ")]
+        for index, instruction in enumerate(instructions):
+            if instruction.startswith("ret ") and index != len(instructions) - 1:
+                terminator_ok = False
+    header = res.stdout.splitlines()[0] if res.stdout.splitlines() else ""
+    if res.returncode == 0 and terminator_ok and "verify=ok" in header and "alloc=ok" in header:
+        ok("ir_return_remains_block_terminator")
+    else:
+        fail("ir_return_remains_block_terminator",
+             f"rc={res.returncode} terminator_ok={terminator_ok} stdout={res.stdout!r} stderr={res.stderr!r}")
+finally:
+    os.unlink(ssa_return_path)
+
+
+
+print("\n=== 21. Full arithmetic fixture lowers loops and short-circuit logic ===")
+res = subprocess.run([WORST, "ir", "tests/pass/01_hello_arith.wr"],
+                     capture_output=True, text=True, timeout=15)
+fn_headers = [line for line in res.stdout.splitlines() if line.startswith("fn @")]
+if (res.returncode == 0 and fn_headers and
+        all("verify=ok" in line and "alloc=ok" in line for line in fn_headers) and
+        " = phi @?" in res.stdout and " = fconst 0x" in res.stdout):
+    ok("ir_arithmetic_fixture_has_verified_loop_and_short_circuit_ssa")
+else:
+    fail("ir_arithmetic_fixture_has_verified_loop_and_short_circuit_ssa",
+         f"rc={res.returncode} headers={fn_headers!r} stdout={res.stdout!r} stderr={res.stderr!r}")
+
+
+
+print("\n=== 22. Production C backend executes verified SSA functions ===")
+ssa_c_source = """module main;
+fn choose(x: i64) -> i64 {
+    let mut value: i64 = 1;
+    if x > 0 {
+        value = 2;
+    } else {
+        value = 3;
+    }
+    return value;
+}
+fn sum_to(n: i64) -> i64 {
+    let mut sum: i64 = 0;
+    for i in 0..n {
+        sum += i;
+    }
+    return sum;
+}
+fn sum6(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {
+    return a + b + c + d + e + f;
+}
+fn choose_bool(flag: bool) -> i64 {
+    if flag {
+        return 7;
+    }
+    return 8;
+}
+fn main() -> i64 {
+    let a: i64 = sum_to(5);
+    let b: i64 = choose(1);
+    let c: i64 = sum6(1, 2, 3, 4, 5, 6);
+    let d: i64 = choose_bool(true);
+    if a == 10 && b == 2 && c == 21 && d == 7 {
+        return 0;
+    }
+    return 1;
+}
+"""
+with tempfile.TemporaryDirectory() as td:
+    src_path = os.path.join(td, "ssa_backend.wr")
+    c_bin = os.path.join(td, "ssa_backend_c")
+    x86_bin = os.path.join(td, "ssa_backend_x86")
+    with open(src_path, "w") as sf:
+        sf.write(ssa_c_source)
+    strict_env = os.environ.copy()
+    strict_env["WORST_SSA_C_REQUIRED"] = "1"
+    c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
+                             capture_output=True, text=True, timeout=20, env=strict_env)
+    if c_build.returncode == 0:
+        c_run = subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
+    else:
+        c_run = None
+    is_x86_host = os.uname().machine.lower() in ("x86_64", "amd64")
+    x_build = None
+    x_run = None
+    if is_x86_host:
+        x86_env = os.environ.copy()
+        x86_env["WORST_SSA_X86_REQUIRED"] = "1"
+        x86_env["WORST_SSA_X86_REQUIRE_SPILL"] = "sum6"
+        x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x86_bin],
+                                 capture_output=True, text=True, timeout=20, env=x86_env)
+        if x_build.returncode == 0:
+            x_run = subprocess.run([x86_bin], capture_output=True, text=True, timeout=10)
+    x86_ok = (not is_x86_host) or (x_run is not None and x_run.returncode == 0)
+    if c_run is not None and c_run.returncode == 0 and x86_ok:
+        ok("production_c_backend_executes_ssa_control_flow_and_matches_x86_when_available")
+    else:
+        fail("production_c_backend_executes_ssa_control_flow_and_matches_x86_when_available",
+             f"c_build={c_build.returncode} c_stdout={c_build.stdout!r} c_stderr={c_build.stderr!r} "
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"x_build={getattr(x_build, 'returncode', None)} "
+             f"x_stdout={getattr(x_build, 'stdout', None)!r} "
+             f"x_stderr={getattr(x_build, 'stderr', None)!r} "
+             f"x_run={getattr(x_run, 'returncode', None)}")
+
+
+print("\n=== 23. Generated SSA control-flow differential matrix ===")
+ssa_cases = [
+    (0, 0, 1), (1, 1, 2), (2, 4, 3), (3, 7, 1),
+    (4, 9, 4), (5, 3, 5), (6, 8, 2), (7, 6, 3),
+    (8, 2, 6), (9, 5, 4), (10, 10, 2), (11, 11, 5),
+]
+ssa_functions = []
+ssa_expected = 0
+for case_id, seed, factor in ssa_cases:
+    n = (case_id % 7) + 3
+    acc = seed
+    for i in range(n):
+        if (i + seed) % 3 == 0:
+            acc += i * factor
+        else:
+            acc -= i
+    ssa_expected += acc
+    ssa_functions.append(f"""
+fn calc_{case_id}(n: i64) -> i64 {{
+    let mut acc: i64 = {seed};
+    for i in 0..n {{
+        if (i + {seed}) % 3 == 0 {{
+            acc += i * {factor};
+        }} else {{
+            acc -= i;
+        }}
+    }}
+    return acc;
+}}
+""")
+ssa_main_calls = "\n".join(
+    f"    total += calc_{case_id}({(case_id % 7) + 3});"
+    for case_id, _, _ in ssa_cases
+)
+ssa_diff_source = "module main;\n" + "\n".join(ssa_functions) + f"""
+fn main() -> i64 {{
+    let mut total: i64 = 0;
+{ssa_main_calls}
+    if total == {ssa_expected} {{
+        return 0;
+    }}
+    return 1;
+}}
+"""
+with tempfile.TemporaryDirectory() as td:
+    src_path = os.path.join(td, "ssa_differential.wr")
+    c_bin = os.path.join(td, "ssa_differential_c")
+    x_bin = os.path.join(td, "ssa_differential_x86")
+    with open(src_path, "w") as sf:
+        sf.write(ssa_diff_source)
+    c_env = os.environ.copy()
+    c_env["WORST_SSA_C_REQUIRED"] = "1"
+    c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
+                             capture_output=True, text=True, timeout=30, env=c_env)
+    c_run = (subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
+             if c_build.returncode == 0 else None)
+    is_x86_host = os.uname().machine.lower() in ("x86_64", "amd64")
+    x_build = x_run = None
+    if is_x86_host:
+        x_env = os.environ.copy()
+        x_env["WORST_SSA_X86_REQUIRED"] = "1"
+        x_build = subprocess.run([WORST, "build", src_path, "--backend=x86_64", "-o", x_bin],
+                                 capture_output=True, text=True, timeout=30, env=x_env)
+        x_run = (subprocess.run([x_bin], capture_output=True, text=True, timeout=10)
+                 if x_build.returncode == 0 else None)
+    passed_diff = (c_run is not None and c_run.returncode == 0 and
+                   (not is_x86_host or (x_run is not None and x_run.returncode == 0)))
+    if passed_diff:
+        ok("generated_ssa_control_flow_matches_reference_on_c_and_x86_64")
+    else:
+        fail("generated_ssa_control_flow_matches_reference_on_c_and_x86_64",
+             f"expected={ssa_expected} c_build={c_build.returncode} "
+             f"c_stdout={c_build.stdout!r} c_stderr={c_build.stderr!r} "
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"x_build={getattr(x_build, 'returncode', None)} "
+             f"x_stdout={getattr(x_build, 'stdout', None)!r} "
+             f"x_stderr={getattr(x_build, 'stderr', None)!r} "
+             f"x_run={getattr(x_run, 'returncode', None)}")
+
+
+print("\n=== 24. f64 SSA boundary and C AST fallback ===")
+f64_source = """module main;
+fn twice(x: f64) -> f64 {
+    return x * 2.0;
+}
+fn offset(x: f64) -> f64 {
+    if x > 0.0 {
+        return x + 0.25;
+    }
+    return x - 0.25;
+}
+fn main() -> i64 {
+    let a: f64 = twice(1.25);
+    let b: f64 = offset(a);
+    if b == 2.75 {
+        return 0;
+    }
+    return 1;
+}
+"""
+with tempfile.TemporaryDirectory() as td:
+    src_path = os.path.join(td, "f64_fallback.wr")
+    c_bin = os.path.join(td, "f64_fallback_c")
+    with open(src_path, "w") as sf:
+        sf.write(f64_source)
+    c_build = subprocess.run([WORST, "build", src_path, "--backend=c", "-o", c_bin],
+                             capture_output=True, text=True, timeout=30)
+    c_run = (subprocess.run([c_bin], capture_output=True, text=True, timeout=10)
+             if c_build.returncode == 0 else None)
+    c_strict_env = os.environ.copy()
+    c_strict_env["WORST_SSA_C_REQUIRED"] = "1"
+    c_strict = subprocess.run([WORST, "build", src_path, "--backend=c",
+                                "-o", os.path.join(td, "f64_strict_c")],
+                               capture_output=True, text=True, timeout=30,
+                               env=c_strict_env)
+    x_strict_env = os.environ.copy()
+    x_strict_env["WORST_SSA_X86_REQUIRED"] = "1"
+    x_strict = subprocess.run([WORST, "build", src_path, "--backend=x86_64",
+                               "-o", os.path.join(td, "f64_strict_x86")],
+                              capture_output=True, text=True, timeout=30,
+                              env=x_strict_env)
+    if (c_run is not None and c_run.returncode == 0 and
+            c_strict.returncode != 0 and x_strict.returncode != 0):
+        ok("f64_c_ast_fallback_executes_and_both_strict_ssa_modes_reject_unsupported_functions")
+    else:
+        fail("f64_c_ast_fallback_executes_and_both_strict_ssa_modes_reject_unsupported_functions",
+             f"c_build={c_build.returncode} c_stderr={c_build.stderr!r} "
+             f"c_run={getattr(c_run, 'returncode', None)} "
+             f"c_strict={c_strict.returncode} x_strict={x_strict.returncode}")
 
 print(f"\nSUMMARY: {passed} passed, {failed} failed")
 sys.exit(0 if failed == 0 else 1)

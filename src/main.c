@@ -808,8 +808,7 @@ int main(int argc, char **argv) {
         resolve_imports(input_path, prog);
         if (g_error_count > 0) return 1;
         if (!sema_analyze(prog)) return 1;
-        ir_dump_program(prog);
-        return 0;
+        return ir_dump_program(prog) ? 0 : 1;
     }
 
     fprintf(stderr, "unknown command '%s'\n", cmd);
