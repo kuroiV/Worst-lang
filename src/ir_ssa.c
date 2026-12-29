@@ -87,7 +87,7 @@ static int ir_next_capacity(size_t current, size_t needed,
 
 static int ir_new_vreg(IrFunc *fn) {
     if (!fn || fn->next_vreg < 0 || fn->next_vreg == INT_MAX) {
-        fprintf(stderr, "internal error: too many IR virtual registers\\n");
+        fprintf(stderr, "internal error: too many IR virtual registers\n");
         exit(1);
     }
     return fn->next_vreg++;
@@ -95,18 +95,18 @@ static int ir_new_vreg(IrFunc *fn) {
 
 static int new_bb(IrFunc *fn) {
     if (fn->block_count >= (size_t)INT_MAX) {
-        fprintf(stderr, "internal error: too many IR basic blocks\\n");
+        fprintf(stderr, "internal error: too many IR basic blocks\n");
         exit(1);
     }
     if (fn->block_count == SIZE_MAX) {
-        fprintf(stderr, "internal error: IR block count overflow\\n");
+        fprintf(stderr, "internal error: IR block count overflow\n");
         exit(1);
     }
     if (fn->block_count == fn->block_cap) {
         size_t new_cap;
         if (!ir_next_capacity(fn->block_cap, fn->block_count + 1,
                               8, sizeof(IrBlock), &new_cap)) {
-            fprintf(stderr, "internal error: IR block capacity overflow\\n");
+            fprintf(stderr, "internal error: IR block capacity overflow\n");
             exit(1);
         }
         fn->blocks = xrealloc(fn->blocks, new_cap * sizeof(IrBlock));
@@ -129,14 +129,14 @@ static int new_bb(IrFunc *fn) {
 static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm, TokenKind tok, const char *sym) {
     IrBlock *bb = &fn->blocks[fn->cur_bb];
     if (bb->count == SIZE_MAX) {
-        fprintf(stderr, "internal error: IR instruction count overflow\\n");
+        fprintf(stderr, "internal error: IR instruction count overflow\n");
         exit(1);
     }
     if (bb->count == bb->cap) {
         size_t new_cap;
         if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
                               sizeof(IrInst), &new_cap)) {
-            fprintf(stderr, "internal error: IR instruction capacity overflow\\n");
+            fprintf(stderr, "internal error: IR instruction capacity overflow\n");
             exit(1);
         }
         bb->insts = xrealloc(bb->insts, new_cap * sizeof(IrInst));
@@ -544,7 +544,7 @@ static void add_pred(IrBlock *bb, int from) {
      * size_t for the allocation-size calculation. */
     if (bb->pred_count < 0 || bb->pred_cap < 0 ||
         bb->pred_count > bb->pred_cap || bb->pred_count == INT_MAX) {
-        fprintf(stderr, "internal error: invalid CFG predecessor capacity\\n");
+        fprintf(stderr, "internal error: invalid CFG predecessor capacity\n");
         exit(1);
     }
     if (bb->pred_count == bb->pred_cap) {
@@ -558,7 +558,7 @@ static void add_pred(IrBlock *bb, int from) {
         }
         if (new_cap <= bb->pred_count ||
             (size_t)new_cap > SIZE_MAX / sizeof(*bb->preds)) {
-            fprintf(stderr, "internal error: CFG predecessor capacity overflow\\n");
+            fprintf(stderr, "internal error: CFG predecessor capacity overflow\n");
             exit(1);
         }
         bb->preds = xrealloc(bb->preds, (size_t)new_cap * sizeof(*bb->preds));
@@ -576,14 +576,14 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
             return;
     }
     if (bb->count == SIZE_MAX) {
-        fprintf(stderr, "internal error: PHI instruction count overflow\\n");
+        fprintf(stderr, "internal error: PHI instruction count overflow\n");
         exit(1);
     }
     if (bb->count == bb->cap) {
         size_t new_cap;
         if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
                               sizeof(IrInst), &new_cap)) {
-            fprintf(stderr, "internal error: PHI instruction capacity overflow\\n");
+            fprintf(stderr, "internal error: PHI instruction capacity overflow\n");
             exit(1);
         }
         bb->insts = xrealloc(bb->insts, new_cap * sizeof(IrInst));
@@ -761,7 +761,7 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
         for (size_t ii = 0; ii < fn->blocks[b].count; ii++) {
             if (fn->blocks[b].insts[ii].op != IR_STORE_VAR) continue;
             if (store_capacity == SIZE_MAX) {
-                fprintf(stderr, "internal error: SSA symbol capacity overflow\\n");
+                fprintf(stderr, "internal error: SSA symbol capacity overflow\n");
                 exit(1);
             }
             store_capacity++;
@@ -770,7 +770,7 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
     /* symbol_count and its consumers use int indices. */
     if (store_capacity > (size_t)INT_MAX ||
         store_capacity > SIZE_MAX / sizeof(const char *)) {
-        fprintf(stderr, "internal error: too many SSA symbols\\n");
+        fprintf(stderr, "internal error: too many SSA symbols\n");
         exit(1);
     }
 
