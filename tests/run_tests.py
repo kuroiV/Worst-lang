@@ -500,7 +500,7 @@ if codegen_crashes == 0:
 
 print("\n=== 8. Toolchain CLI Tests ===")
 for args in [["doctor"], ["target"], ["fmt", "tests/pass/01_hello_arith.wr"],
-             ["lint", "tests/pass/02_structs_methods.wr"], ["doc", "tests/pass/02_structs_methods.wr"], ["ir", "tests/pass/01_hello_arith.wr"], ["profile", "tests/pass/01_hello_arith.wr"], ["pkg", "list"], ["pkg", "lock", os.path.join(tempfile.gettempdir(), "worst_test.lock")], ["build", "tests/pass/01_hello_arith.wr", "--backend=wasm", "-o", os.path.join(tempfile.gettempdir(), "worst_test.wat")], ["build", "tests/pass/48_backend_integer_semantics.wr", "--backend=arm64", "-o", os.path.join(tempfile.gettempdir(), "worst_test_arm64.s")]]:
+             ["lint", "tests/pass/02_structs_methods.wr"], ["doc", "tests/pass/02_structs_methods.wr"], ["ir", "tests/pass/01_hello_arith.wr"], ["profile", "tests/pass/01_hello_arith.wr"], ["pkg", "list"], ["pkg", "lock", os.path.join(tempfile.gettempdir(), "worst_test.lock")], ["build", "tests/pass/48_backend_integer_semantics.wr", "--backend=wasm", "-o", os.path.join(tempfile.gettempdir(), "worst_test.wat")], ["build", "tests/pass/48_backend_integer_semantics.wr", "--backend=arm64", "-o", os.path.join(tempfile.gettempdir(), "worst_test_arm64.s")]]:
     res = subprocess.run([WORST] + args, capture_output=True, text=True, timeout=10)
     if res.returncode == 0:
         ok(f"cli {' '.join(args[:2])}")
