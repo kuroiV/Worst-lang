@@ -27,12 +27,12 @@ typedef struct {
 static size_t cgc_grow_capacity(size_t current, size_t initial, size_t element_size) {
     if (element_size == 0 || current > SIZE_MAX / element_size ||
         (current != 0 && current > SIZE_MAX / 2)) {
-        fprintf(stderr, "fatal: C codegen buffer capacity overflow\\n");
+        fprintf(stderr, "fatal: C codegen buffer capacity overflow\n");
         exit(1);
     }
     size_t next = current == 0 ? initial : current * 2;
     if (next == 0 || next > SIZE_MAX / element_size) {
-        fprintf(stderr, "fatal: C codegen buffer capacity overflow\\n");
+        fprintf(stderr, "fatal: C codegen buffer capacity overflow\n");
         exit(1);
     }
     return next;
@@ -123,14 +123,14 @@ static void register_stmt_temps(CGC *c, Stmt *st) {
 static void add_call_temps(CGC *c, Expr *call, bool method) {
     size_t arg_count = method ? call->u.mcall.arg_count : call->u.call.arg_count;
     if (method && arg_count == SIZE_MAX) {
-        fprintf(stderr, "fatal: too many C call arguments\\n");
+        fprintf(stderr, "fatal: too many C call arguments\n");
         exit(1);
     }
     size_t count = method ? arg_count + 1 : arg_count;
     if (count == 0) return;
     if (count > (size_t)INT_MAX - (size_t)c->tmp_seq ||
         count > SIZE_MAX / sizeof(int) || count > SIZE_MAX / sizeof(Type *)) {
-        fprintf(stderr, "fatal: C call temporary count overflow\\n");
+        fprintf(stderr, "fatal: C call temporary count overflow\n");
         exit(1);
     }
     if (c->call_tmp_count >= c->call_tmp_cap) {
@@ -223,7 +223,7 @@ static void pad(FILE *out, int indent) {
 static void emit_c_str_lit(FILE *out, const char *s) {
     fputc('"', out);
     for (const char *p = s; *p; p++) {
-        if (*p == '\n') fputs("\\n", out);
+        if (*p == '\n') fputs("\n", out);
         else if (*p == '\t') fputs("\\t", out);
         else if (*p == '"') fputs("\\\"", out);
         else if (*p == '\\') fputs("\\\\", out);
@@ -644,7 +644,7 @@ static void emit_c_stmt(CGC *c, Stmt *st, int indent) {
             break;
         case STMT_DEFER:
             if (c->defer_count == SIZE_MAX / sizeof(Stmt *)) {
-                fprintf(stderr, "fatal: too many deferred statements\\n");
+                fprintf(stderr, "fatal: too many deferred statements\n");
                 exit(1);
             }
             if (c->defer_count >= c->defer_cap) {
