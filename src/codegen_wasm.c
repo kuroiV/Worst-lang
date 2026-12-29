@@ -302,13 +302,35 @@ static void emit_wasm_stmt(FILE *f, const Stmt *st, int ind) {
 }
 
 
-static bool wasm_validate_expr(const Expr *e) {
+static bool wasm_call_is_supported(const Program *prog, const Expr *e) {
+    const char *name = e->u.call.resolved_name
+                           ? e->u.call.resolved_name
+                           : e->u.call.callee->u.ident.name;
+    /* The only runtime import currently emitted by this backend. */
+    if (strcmp(name, "println_i64") == 0) return true;
+    for (size_t i = 0; i < prog->fn_count; i++) {
+        const FnDecl *fn = &prog->fns[i];
+        char method_name[512];
+        const char *decl_name = fn->name;
+        if (fn->impl_type) {
+            int n = snprintf(method_name, sizeof(method_name), "%s__%s",
+                             fn->impl_type, fn->name);
+            if (n < 0 || (size_t)n >= sizeof(method_name)) continue;
+            decl_name = method_name;
+        }
+        if (strcmp(name, decl_name) == 0)
+            return !fn->is_extern && fn->body != NULL;
+    }
+    return false;
+}
+
+static bool wasm_validate_expr(const Program *prog, const Expr *e) {
     if (!e) return true;
     switch (e->kind) {
         case EXPR_INT: case EXPR_BOOL: case EXPR_IDENT:
             return true;
         case EXPR_UNARY:
-            return e->u.unary.op == TOK_MINUS && wasm_validate_expr(e->u.unary.rhs);
+            return e->u.unary.op == TOK_MINUS && wasm_validate_expr(prog, e->u.unary.rhs);
         case EXPR_BINARY:
             switch (e->u.binary.op) {
                 case TOK_PLUS: case TOK_MINUS: case TOK_STAR: case TOK_SLASH:
@@ -320,7 +342,7 @@ static bool wasm_validate_expr(const Expr *e) {
             }
             return wasm_validate_expr(e->u.binary.lhs) && wasm_validate_expr(e->u.binary.rhs);
         case EXPR_CALL:
-            if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT) return false;
+            if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT ||\n                !wasm_call_is_supported(prog, e)) return false;
             for (size_t i = 0; i < e->u.call.arg_count; i++)
                 if (!wasm_validate_expr(e->u.call.args[i])) return false;
             return true;
@@ -332,14 +354,14 @@ static bool wasm_validate_expr(const Expr *e) {
     }
 }
 
-static bool wasm_validate_stmt(const Stmt *st) {
+static bool wasm_validate_stmt(const Program *prog, const Stmt *st) {
     if (!st) return true;
     switch (st->kind) {
         case STMT_BLOCK:
             for (size_t i = 0; i < st->u.block.count; i++)
-                if (!wasm_validate_stmt(st->u.block.stmts[i])) return false;
+                if (!wasm_validate_stmt(prog, st->u.block.stmts[i])) return false;
             return true;
-        case STMT_LET: return wasm_validate_expr(st->u.let.init);
+        case STMT_LET: return wasm_validate_expr(prog, st->u.let.init);
         case STMT_EXPR: return wasm_validate_expr(st->u.expr.expr);
         case STMT_RETURN: return wasm_validate_expr(st->u.ret.expr);
         case STMT_IF:
@@ -361,7 +383,7 @@ static bool wasm_validate_stmt(const Stmt *st) {
 bool codegen_wasm(const Program *prog, const char *out_wat_path) {
     for (size_t i = 0; i < prog->fn_count; i++) {
         const FnDecl *fn = &prog->fns[i];
-        if (!fn->is_extern && fn->body && !wasm_validate_stmt(fn->body)) {
+        if (!fn->is_extern && fn->body && !wasm_validate_stmt(prog, fn->body)) {
             fprintf(stderr, "WORST WASM backend: function '%s' uses an unsupported construct\n", fn->name);
             remove(out_wat_path);
             return false;
