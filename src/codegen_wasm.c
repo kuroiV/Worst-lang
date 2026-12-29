@@ -401,6 +401,26 @@ bool codegen_wasm(const Program *prog, const char *out_wat_path) {
         }
         size_t lcount = 0;
         collect_locals(fn->body, locals, &lcount, local_cap);
+
+        /* WAT identifiers are function-wide. WORST permits lexical shadowing,
+         * but this backend currently addresses locals by source name. Reject
+         * collisions rather than silently aliasing distinct variables. */
+        bool local_name_collision = (lcount != local_cap);
+        for (size_t l = 0; l < lcount && !local_name_collision; l++) {
+            for (size_t p = 0; p < fn->param_count; p++) {
+                if (strcmp(locals[l], fn->params[p].name) == 0) {
+                    local_name_collision = true;
+                    break;
+                }
+            }
+        }
+        if (local_name_collision) {
+            fprintf(stderr, "WORST WASM backend: function '%s' has shadowed local names unsupported by this backend\\n", fn->name);
+            free(locals);
+            fclose(f);
+            remove(out_wat_path);
+            return false;
+        }
         for (size_t l = 0; l < lcount; l++) {
             fprintf(f, "    (local $%s i64)\n", locals[l]);
         }
