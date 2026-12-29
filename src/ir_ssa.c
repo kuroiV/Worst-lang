@@ -86,7 +86,7 @@ static int ir_next_capacity(size_t current, size_t needed,
 }
 
 static int new_bb(IrFunc *fn) {
-    if (fn->block_count > (size_t)INT_MAX) {
+    if (fn->block_count >= (size_t)INT_MAX) {
         fprintf(stderr, "internal error: too many IR basic blocks\\n");
         exit(1);
     }
