@@ -513,7 +513,7 @@ for backend, suffix, expected in [
     ("wasm", "wat", ["i64.div_u", "i64.rem_u", "i64.shr_u", "i64.lt_u",
                      "i64.extend_i32_u", "(if (result i64)", "(if (i64.ne "]),
     ("arm64", "s", ["udiv x0", "msub x0", "lsr x0", "cset x0, lo",
-                    "b.eq .Larm", "b.ne .Larm"]),
+                    "movz x0", "movk x0", "b.eq .Larm", "b.ne .Larm"]),
 ]:
     output = os.path.join(tempfile.gettempdir(), f"worst_backend_semantics.{suffix}")
     res = subprocess.run([WORST, "build", backend_fixture, f"--backend={backend}",
