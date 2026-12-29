@@ -484,9 +484,31 @@ static void ir_pass_dce(IrFunc *fn) {
 static void add_pred(IrBlock *bb, int from) {
     for (int i = 0; i < bb->pred_count; i++)
         if (bb->preds[i] == from) return;
+
+    /* Predecessor indices and counts are stored as int, so never let the
+     * capacity growth overflow that representation before converting to
+     * size_t for the allocation-size calculation. */
+    if (bb->pred_count < 0 || bb->pred_cap < 0 ||
+        bb->pred_count > bb->pred_cap || bb->pred_count == INT_MAX) {
+        fprintf(stderr, "internal error: invalid CFG predecessor capacity\\n");
+        exit(1);
+    }
     if (bb->pred_count == bb->pred_cap) {
-        bb->pred_cap = bb->pred_cap ? bb->pred_cap * 2 : 4;
-        bb->preds = xrealloc(bb->preds, (size_t)bb->pred_cap * sizeof(int));
+        int new_cap;
+        if (bb->pred_cap == 0) {
+            new_cap = 4;
+        } else if (bb->pred_cap > INT_MAX / 2) {
+            new_cap = INT_MAX;
+        } else {
+            new_cap = bb->pred_cap * 2;
+        }
+        if (new_cap <= bb->pred_count ||
+            (size_t)new_cap > SIZE_MAX / sizeof(*bb->preds)) {
+            fprintf(stderr, "internal error: CFG predecessor capacity overflow\\n");
+            exit(1);
+        }
+        bb->preds = xrealloc(bb->preds, (size_t)new_cap * sizeof(*bb->preds));
+        bb->pred_cap = new_cap;
     }
     bb->preds[bb->pred_count++] = from;
 }
