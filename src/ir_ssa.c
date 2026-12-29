@@ -637,8 +637,11 @@ static void ir_build_cfg_dom_and_phi(IrFunc *fn) {
         if (!reachable[b]) continue;
         IrBlock *bb = &fn->blocks[b];
         int reachable_preds = 0;
-        for (int p = 0; p < bb->pred_count; p++)
-            if (reachable[bb->preds[p]]) reachable_preds++;
+        for (int p = 0; p < bb->pred_count; p++) {
+            int pred = bb->preds[p];
+            if (pred >= 0 && pred < nb && reachable[pred])
+                reachable_preds++;
+        }
         if (reachable_preds < 2) continue;
         for (int p = 0; p < bb->pred_count; p++) {
             int runner = bb->preds[p];
@@ -1337,6 +1340,22 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                  in->op == IR_STORE_VAR) && !in->sym)
                 return 0;
         }
+    }
+
+    /* Dominator links must be in range and must not contain non-root cycles. */
+    for (int bi = 0; bi < (int)fn->block_count; bi++) {
+        int parent = fn->blocks[bi].idom;
+        if (parent < -1 || parent >= (int)fn->block_count ||
+            (bi == 0 && parent != 0) || (bi != 0 && parent == bi))
+            return 0;
+        int current = bi;
+        int steps = 0;
+        while (current > 0 && current >= 0 &&
+               current < (int)fn->block_count && steps++ < (int)fn->block_count) {
+            current = fn->blocks[current].idom;
+        }
+        if (current > 0 || steps > (int)fn->block_count)
+            return 0;
     }
 
     int nv = fn->next_vreg;
