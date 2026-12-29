@@ -540,9 +540,9 @@ res = subprocess.run([WORST, "build", "tests/pass/04_enums_match.wr",
                       "--backend=arm64", "-o", arm64_unsupported_output],
                      capture_output=True, text=True, timeout=10)
 if res.returncode != 0 and not os.path.exists(arm64_unsupported_output):
-    ok("ARM64 rejects unsupported match lowering without leaving assembly")
+    ok("ARM64 rejects unsupported enum/match lowering without leaving assembly")
 else:
-    fail("ARM64 unsupported match guard",
+    fail("ARM64 unsupported enum/match guard",
          f"returncode={res.returncode}, output_exists={os.path.exists(arm64_unsupported_output)}")
     if os.path.exists(arm64_unsupported_output):
         os.unlink(arm64_unsupported_output)
