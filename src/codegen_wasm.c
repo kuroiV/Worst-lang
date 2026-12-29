@@ -119,6 +119,34 @@ static void emit_wasm_expr(FILE *f, const Expr *e) {
     }
 }
 
+static bool count_local_candidates(const Stmt *st, size_t *count) {
+    if (!st) return true;
+    switch (st->kind) {
+        case STMT_BLOCK:
+            for (size_t i = 0; i < st->u.block.count; i++) {
+                if (!count_local_candidates(st->u.block.stmts[i], count)) return false;
+            }
+            return true;
+        case STMT_LET:
+            if (*count == SIZE_MAX) return false;
+            (*count)++;
+            return true;
+        case STMT_IF:
+            return count_local_candidates(st->u.ifs.then_br, count) &&
+                   count_local_candidates(st->u.ifs.else_br, count);
+        case STMT_WHILE:
+            return count_local_candidates(st->u.whiles.body, count);
+        case STMT_FOR:
+            if (*count == SIZE_MAX) return false;
+            (*count)++;
+            return count_local_candidates(st->u.fors.body, count);
+        case STMT_UNSAFE:
+            return count_local_candidates(st->u.unsafe_blk.body, count);
+        default:
+            return true;
+    }
+}
+
 static void collect_locals(const Stmt *st, const char **names, size_t *count, size_t max_n) {
     if (!st) return;
     switch (st->kind) {
@@ -276,12 +304,25 @@ bool codegen_wasm(const Program *prog, const char *out_wat_path) {
         if (!is_void) fputs(" (result i64)", f);
         fputc('\n', f);
 
-        const char *locals[64];
+        size_t local_cap = 0;
+        if (!count_local_candidates(fn->body, &local_cap) ||
+            local_cap > SIZE_MAX / sizeof(const char *)) {
+            fprintf(stderr, "error: too many locals for WASM code generation\\n");
+            fclose(f);
+            return false;
+        }
+        const char **locals = calloc(local_cap ? local_cap : 1, sizeof(const char *));
+        if (!locals) {
+            fprintf(stderr, "error: out of memory collecting WASM locals\\n");
+            fclose(f);
+            return false;
+        }
         size_t lcount = 0;
-        collect_locals(fn->body, locals, &lcount, 64);
+        collect_locals(fn->body, locals, &lcount, local_cap);
         for (size_t l = 0; l < lcount; l++) {
             fprintf(f, "    (local $%s i64)\n", locals[l]);
         }
+        free(locals);
         emit_wasm_stmt(f, fn->body, 2);
         if (!is_void) fputs("    (i64.const 0)\n", f);
         fputs("  )\n", f);
