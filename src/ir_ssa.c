@@ -67,10 +67,38 @@ typedef struct {
     int *vreg_color;
 } IrFunc;
 
+static int ir_next_capacity(size_t current, size_t needed,
+                             size_t initial, size_t element_size,
+                             size_t *result) {
+    if (!result || element_size == 0) return 0;
+    size_t capacity = current ? current : initial;
+    if (capacity == 0) return 0;
+    while (capacity < needed) {
+        if (capacity > SIZE_MAX / 2) {
+            capacity = needed;
+            break;
+        }
+        capacity *= 2;
+    }
+    if (capacity < needed || capacity > SIZE_MAX / element_size) return 0;
+    *result = capacity;
+    return 1;
+}
+
 static int new_bb(IrFunc *fn) {
+    if (fn->block_count > (size_t)INT_MAX) {
+        fprintf(stderr, "internal error: too many IR basic blocks\\n");
+        exit(1);
+    }
     if (fn->block_count == fn->block_cap) {
-        fn->block_cap = fn->block_cap ? fn->block_cap * 2 : 8;
-        fn->blocks = xrealloc(fn->blocks, fn->block_cap * sizeof(IrBlock));
+        size_t new_cap;
+        if (!ir_next_capacity(fn->block_cap, fn->block_count + 1,
+                              8, sizeof(IrBlock), &new_cap)) {
+            fprintf(stderr, "internal error: IR block capacity overflow\\n");
+            exit(1);
+        }
+        fn->blocks = xrealloc(fn->blocks, new_cap * sizeof(IrBlock));
+        fn->block_cap = new_cap;
     }
     int id = (int)fn->block_count;
     IrBlock *bb = &fn->blocks[fn->block_count++];
@@ -89,8 +117,14 @@ static int new_bb(IrFunc *fn) {
 static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm, TokenKind tok, const char *sym) {
     IrBlock *bb = &fn->blocks[fn->cur_bb];
     if (bb->count == bb->cap) {
-        bb->cap = bb->cap ? bb->cap * 2 : 16;
-        bb->insts = xrealloc(bb->insts, bb->cap * sizeof(IrInst));
+        size_t new_cap;
+        if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
+                              sizeof(IrInst), &new_cap)) {
+            fprintf(stderr, "internal error: IR instruction capacity overflow\\n");
+            exit(1);
+        }
+        bb->insts = xrealloc(bb->insts, new_cap * sizeof(IrInst));
+        bb->cap = new_cap;
     }
     IrInst *in = &bb->insts[bb->count++];
     in->op = op;
@@ -522,8 +556,14 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
             return;
     }
     if (bb->count == bb->cap) {
-        bb->cap = bb->cap ? bb->cap * 2 : 16;
-        bb->insts = xrealloc(bb->insts, bb->cap * sizeof(IrInst));
+        size_t new_cap;
+        if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
+                              sizeof(IrInst), &new_cap)) {
+            fprintf(stderr, "internal error: PHI instruction capacity overflow\\n");
+            exit(1);
+        }
+        bb->insts = xrealloc(bb->insts, new_cap * sizeof(IrInst));
+        bb->cap = new_cap;
     }
     memmove(&bb->insts[1], &bb->insts[0], bb->count * sizeof(IrInst));
     bb->count++;
@@ -1844,8 +1884,12 @@ static int ir_c_add_unique_name(char ***names, size_t *count,
     for (size_t i = 0; i < *count; i++)
         if (strcmp((*names)[i], name) == 0) return 0;
     if (*count == *capacity) {
-        *capacity = *capacity ? *capacity * 2 : 16;
-        *names = xrealloc(*names, *capacity * sizeof(**names));
+        size_t new_capacity;
+        if (!ir_next_capacity(*capacity, *count + 1, 16,
+                              sizeof(**names), &new_capacity))
+            return 0;
+        *names = xrealloc(*names, new_capacity * sizeof(**names));
+        *capacity = new_capacity;
     }
     (*names)[(*count)++] = (char *)name;
     return 1;
