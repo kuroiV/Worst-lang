@@ -7,9 +7,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+static size_t lexer_grow_capacity(size_t current, size_t initial, size_t element_size) {
+    if (element_size == 0 || current > SIZE_MAX / element_size ||
+        (current != 0 && current > SIZE_MAX / 2)) {
+        fprintf(stderr, "error: lexer buffer capacity overflow\\n");
+        exit(1);
+    }
+    size_t next = current == 0 ? initial : current * 2;
+    if (next == 0 || next > SIZE_MAX / element_size) {
+        fprintf(stderr, "error: lexer buffer capacity overflow\\n");
+        exit(1);
+    }
+    return next;
+}
+
 static void push_tok(TokenList *list, Token tok) {
     if (list->count >= list->cap) {
-        list->cap = list->cap ? list->cap * 2 : 256;
+        list->cap = lexer_grow_capacity(list->cap, 256, sizeof(Token));
         list->items = xrealloc(list->items, list->cap * sizeof(Token));
     }
     list->items[list->count++] = tok;
@@ -326,8 +340,8 @@ TokenList lex_source(const char *filename, const char *src) {
                             break;
                     }
                 }
-                if (slen + 1 >= cap) {
-                    cap *= 2;
+                if (slen >= cap - 1) {
+                    cap = lexer_grow_capacity(cap, 64, 1);
                     buf = xrealloc(buf, cap);
                 }
                 buf[slen++] = ch;
