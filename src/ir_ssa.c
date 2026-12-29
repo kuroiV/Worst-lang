@@ -1294,9 +1294,18 @@ static void ir_pass_licm(IrFunc *fn) {
             if (in->op != IR_CONST || in->dst < 0 || in->sym)
                 continue;
             if (preheader->count == preheader->cap) {
-                preheader->cap = preheader->cap ? preheader->cap * 2 : 16;
-                preheader->insts = xrealloc(preheader->insts,
-                                            preheader->cap * sizeof(IrInst));
+                size_t new_cap = preheader->cap ? preheader->cap : 16;
+                if (new_cap <= preheader->count) {
+                    if (new_cap > SIZE_MAX / 2) continue;
+                    new_cap *= 2;
+                }
+                if (new_cap <= preheader->count ||
+                    new_cap > SIZE_MAX / sizeof(IrInst))
+                    continue;
+                IrInst *grown = xrealloc(preheader->insts,
+                                         new_cap * sizeof(IrInst));
+                preheader->insts = grown;
+                preheader->cap = new_cap;
             }
             memmove(&preheader->insts[ins_pos + 1],
                     &preheader->insts[ins_pos],
