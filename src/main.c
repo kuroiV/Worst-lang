@@ -202,12 +202,12 @@ static void find_rt_dir(const char *argv0, char *out_dir, size_t cap) {
 static size_t main_grow_capacity(size_t current, size_t initial, size_t element_size) {
     if (element_size == 0 || current > SIZE_MAX / element_size ||
         (current != 0 && current > SIZE_MAX / 2)) {
-        fprintf(stderr, "fatal: import table capacity overflow\\n");
+        fprintf(stderr, "fatal: import table capacity overflow\n");
         exit(1);
     }
     size_t next = current == 0 ? initial : current * 2;
     if (next == 0 || next > SIZE_MAX / element_size) {
-        fprintf(stderr, "fatal: import table capacity overflow\\n");
+        fprintf(stderr, "fatal: import table capacity overflow\n");
         exit(1);
     }
     return next;
@@ -275,7 +275,7 @@ static void resolve_imports(const char *input_path, Program *prog) {
 
         for (size_t j = 0; j < mp->struct_count; j++) {
             if (prog->struct_count >= SIZE_MAX / sizeof(StructDecl)) {
-                fprintf(stderr, "fatal: imported declaration count overflow\\n");
+                fprintf(stderr, "fatal: imported declaration count overflow\n");
                 exit(1);
             }
             prog->structs = xrealloc(prog->structs, (prog->struct_count + 1) * sizeof(StructDecl));
@@ -283,7 +283,7 @@ static void resolve_imports(const char *input_path, Program *prog) {
         }
         for (size_t j = 0; j < mp->enum_count; j++) {
             if (prog->enum_count >= SIZE_MAX / sizeof(EnumDecl)) {
-                fprintf(stderr, "fatal: imported declaration count overflow\\n");
+                fprintf(stderr, "fatal: imported declaration count overflow\n");
                 exit(1);
             }
             prog->enums = xrealloc(prog->enums, (prog->enum_count + 1) * sizeof(EnumDecl));
@@ -291,7 +291,7 @@ static void resolve_imports(const char *input_path, Program *prog) {
         }
         for (size_t j = 0; j < mp->const_count; j++) {
             if (prog->const_count >= SIZE_MAX / sizeof(ConstDecl)) {
-                fprintf(stderr, "fatal: imported declaration count overflow\\n");
+                fprintf(stderr, "fatal: imported declaration count overflow\n");
                 exit(1);
             }
             prog->consts = xrealloc(prog->consts, (prog->const_count + 1) * sizeof(ConstDecl));
@@ -299,7 +299,7 @@ static void resolve_imports(const char *input_path, Program *prog) {
         }
         for (size_t j = 0; j < mp->fn_count; j++) {
             if (prog->fn_count >= SIZE_MAX / sizeof(FnDecl)) {
-                fprintf(stderr, "fatal: imported declaration count overflow\\n");
+                fprintf(stderr, "fatal: imported declaration count overflow\n");
                 exit(1);
             }
             prog->fns = xrealloc(prog->fns, (prog->fn_count + 1) * sizeof(FnDecl));
