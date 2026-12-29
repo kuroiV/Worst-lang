@@ -124,7 +124,6 @@ static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm
         fprintf(stderr, "internal error: IR instruction count overflow\\n");
         exit(1);
     }
-    if (bb->count == SIZE_MAX) return;
     if (bb->count == bb->cap) {
         size_t new_cap;
         if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
@@ -563,6 +562,10 @@ static void ir_prepend_phi(IrFunc *fn, int bb_id, const char *sym) {
     for (size_t i = 0; i < bb->count; i++) {
         if (bb->insts[i].op == IR_PHI && bb->insts[i].sym && strcmp(bb->insts[i].sym, sym) == 0)
             return;
+    }
+    if (bb->count == SIZE_MAX) {
+        fprintf(stderr, "internal error: PHI instruction count overflow\\n");
+        exit(1);
     }
     if (bb->count == bb->cap) {
         size_t new_cap;
