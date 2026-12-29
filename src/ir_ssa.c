@@ -260,6 +260,10 @@ static int lower_expr(IrFunc *fn, const Expr *e) {
         }
         case EXPR_CALL: {
             size_t ac = e->u.call.arg_count;
+            if (ac > (size_t)INT_MAX || ac > SIZE_MAX / sizeof(int)) {
+                fprintf(stderr, "internal error: too many IR call arguments\n");
+                exit(1);
+            }
             int *arg_regs = ac ? xmalloc(ac * sizeof(int)) : NULL;
             for (size_t i = 0; i < ac; i++)
                 arg_regs[i] = lower_expr(fn, e->u.call.args[i]);
