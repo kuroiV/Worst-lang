@@ -204,7 +204,9 @@ static void emit_arm_stmt(ArmCG *c, const Stmt *st, const char *ret_lbl) {
             fprintf(c->out, "    str x0, [x29, #%d]\n", off);
             fprintf(c->out, ".Larm%d:\n", lhdr);
             emit_arm_expr(c, st->u.fors.hi);
-            fprintf(c->out, "    ldr x1, [x29, #%d]\n    cmp x1, x0\n    b.ge .Larm%d\n", off, lend);
+            fprintf(c->out, "    ldr x1, [x29, #%d]\\n    cmp x1, x0\\n    %s .Larm%d\\n",
+                    off, arm_type_is_unsigned(st->u.fors.lo ? st->u.fors.lo->type : NULL)
+                             ? "b.hs" : "b.ge", lend);
             emit_arm_stmt(c, st->u.fors.body, ret_lbl);
             fprintf(c->out, "    ldr x1, [x29, #%d]\n    add x1, x1, #1\n    str x1, [x29, #%d]\n    b .Larm%d\n.Larm%d:\n", off, off, lhdr, lend);
             break;
@@ -236,7 +238,8 @@ static bool arm_validate_expr(const Expr *e) {
         case EXPR_IDENT:
             return true;
         case EXPR_CAST:
-            return arm_validate_expr(e->u.cast.expr);
+            /* Cast lowering is not implemented yet; do not silently erase it. */
+            return false;
         case EXPR_UNARY:
             return e->u.unary.op == TOK_MINUS &&
                    arm_validate_expr(e->u.unary.rhs);
