@@ -1333,14 +1333,11 @@ static void ir_pass_licm(IrFunc *fn) {
             IrInst *in = &latch->insts[ii];
             if (in->op != IR_CONST || in->dst < 0 || in->sym)
                 continue;
+            if (preheader->count == SIZE_MAX) continue;
             if (preheader->count == preheader->cap) {
-                size_t new_cap = preheader->cap ? preheader->cap : 16;
-                if (new_cap <= preheader->count) {
-                    if (new_cap > SIZE_MAX / 2) continue;
-                    new_cap *= 2;
-                }
-                if (new_cap <= preheader->count ||
-                    new_cap > SIZE_MAX / sizeof(IrInst))
+                size_t new_cap;
+                if (!ir_next_capacity(preheader->cap, preheader->count + 1,
+                                      16, sizeof(IrInst), &new_cap))
                     continue;
                 IrInst *grown = xrealloc(preheader->insts,
                                          new_cap * sizeof(IrInst));
