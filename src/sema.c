@@ -4,6 +4,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+static size_t sema_grow_capacity(size_t current, size_t initial, size_t element_size) {
+    if (element_size == 0 || current > SIZE_MAX / element_size ||
+        (current != 0 && current > SIZE_MAX / 2)) {
+        fprintf(stderr, "fatal: semantic table capacity overflow\\n");
+        exit(1);
+    }
+    size_t next = current == 0 ? initial : current * 2;
+    if (next == 0 || next > SIZE_MAX / element_size) {
+        fprintf(stderr, "fatal: semantic table capacity overflow\\n");
+        exit(1);
+    }
+    return next;
+}
+
 /* =========================================================================
  * Type Constructors & Queries
  * ========================================================================= */
@@ -66,6 +80,10 @@ Type *type_array(Type *elem, size_t len) {
     t->array_len = len;
     t->is_own = elem->is_own;
     t->align = elem->align ? elem->align : 1;
+    if (elem->size != 0 && len > SIZE_MAX / elem->size) {
+        fprintf(stderr, "fatal: array type size overflow\\n");
+        exit(1);
+    }
     t->size = elem->size * len;
     t->resolved = true;
     return t;
@@ -230,6 +248,10 @@ typedef struct {
 } Sema;
 
 static void add_type(Sema *s, const char *name, Type *t) {
+    if (s->type_count == SIZE_MAX / sizeof(TypeEntry)) {
+        fprintf(stderr, "fatal: too many semantic types\\n");
+        exit(1);
+    }
     s->types = xrealloc(s->types, (s->type_count + 1) * sizeof(TypeEntry));
     s->types[s->type_count].name = xstrdup(name);
     s->types[s->type_count].type = t;
@@ -275,7 +297,7 @@ static void pop_scope(Sema *s) {
 
 static VarSym *push_var(Sema *s, const char *name, Type *t, bool is_mut, bool is_const) {
     if (s->var_count >= s->var_cap) {
-        s->var_cap = s->var_cap ? s->var_cap * 2 : 64;
+        s->var_cap = sema_grow_capacity(s->var_cap, 64, sizeof(VarSym));
         s->vars = xrealloc(s->vars, s->var_cap * sizeof(VarSym));
     }
     VarSym *v = &s->vars[s->var_count++];
@@ -336,6 +358,10 @@ static void register_builtin_fn(Sema *s, const char *name, Type *ret, int nparam
         sig.param_types[i] = va_arg(ap, Type *);
     }
     va_end(ap);
+    if (s->fn_count == SIZE_MAX / sizeof(FnSig)) {
+        fprintf(stderr, "fatal: too many semantic functions\\n");
+        exit(1);
+    }
     s->fns = xrealloc(s->fns, (s->fn_count + 1) * sizeof(FnSig));
     s->fns[s->fn_count++] = sig;
 }
@@ -1320,6 +1346,10 @@ bool sema_analyze(Program *prog) {
         for (size_t p = 0; p < fn->param_count; p++) {
             fn->params[p].resolved_type = resolve_ts(&s, fn->params[p].ts);
             sig.param_types[p] = fn->params[p].resolved_type;
+        }
+        if (s.fn_count == SIZE_MAX / sizeof(FnSig)) {
+            fprintf(stderr, "fatal: too many semantic functions\\n");
+            exit(1);
         }
         s.fns = xrealloc(s.fns, (s.fn_count + 1) * sizeof(FnSig));
         s.fns[s.fn_count++] = sig;
