@@ -55,12 +55,12 @@ typedef struct {
 static size_t cg64_grow_capacity(size_t current, size_t initial, size_t element_size) {
     if (element_size == 0 || current > SIZE_MAX / element_size ||
         (current != 0 && current > SIZE_MAX / 2)) {
-        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\\n");
+        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\n");
         exit(1);
     }
     size_t next = current == 0 ? initial : current * 2;
     if (next == 0 || next > SIZE_MAX / element_size) {
-        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\\n");
+        fprintf(stderr, "fatal: x86-64 codegen buffer capacity overflow\n");
         exit(1);
     }
     return next;
