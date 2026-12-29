@@ -90,6 +90,10 @@ static int new_bb(IrFunc *fn) {
         fprintf(stderr, "internal error: too many IR basic blocks\\n");
         exit(1);
     }
+    if (fn->block_count == SIZE_MAX) {
+        fprintf(stderr, "internal error: IR block count overflow\\n");
+        exit(1);
+    }
     if (fn->block_count == fn->block_cap) {
         size_t new_cap;
         if (!ir_next_capacity(fn->block_cap, fn->block_count + 1,
@@ -116,6 +120,11 @@ static int new_bb(IrFunc *fn) {
 
 static IrInst *emit_ir(IrFunc *fn, IrOp op, int dst, int a, int b, long long imm, TokenKind tok, const char *sym) {
     IrBlock *bb = &fn->blocks[fn->cur_bb];
+    if (bb->count == SIZE_MAX) {
+        fprintf(stderr, "internal error: IR instruction count overflow\\n");
+        exit(1);
+    }
+    if (bb->count == SIZE_MAX) return;
     if (bb->count == bb->cap) {
         size_t new_cap;
         if (!ir_next_capacity(bb->cap, bb->count + 1, 16,
@@ -1880,6 +1889,7 @@ static int ir_c_add_unique_name(char ***names, size_t *count,
     if (!name) return 0;
     for (size_t i = 0; i < *count; i++)
         if (strcmp((*names)[i], name) == 0) return 0;
+    if (*count == SIZE_MAX) return 0;
     if (*count == *capacity) {
         size_t new_capacity;
         if (!ir_next_capacity(*capacity, *count + 1, 16,
