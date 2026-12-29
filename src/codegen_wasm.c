@@ -362,7 +362,7 @@ bool codegen_wasm(const Program *prog, const char *out_wat_path) {
     for (size_t i = 0; i < prog->fn_count; i++) {
         const FnDecl *fn = &prog->fns[i];
         if (!fn->is_extern && fn->body && !wasm_validate_stmt(fn->body)) {
-            fprintf(stderr, "WORST WASM backend: function '%s' uses an unsupported construct\\n", fn->name);
+            fprintf(stderr, "WORST WASM backend: function '%s' uses an unsupported construct\n", fn->name);
             remove(out_wat_path);
             return false;
         }
