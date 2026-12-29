@@ -44,17 +44,17 @@ static void emit_arm_imm64(ArmCG *c, int64_t value) {
         }
     }
     if (first < 0) {
-        fprintf(c->out, "    movz x0, #0\\n");
+        fprintf(c->out, "    movz x0, #0\n");
         return;
     }
     fprintf(c->out, "    movz x0, #0x%04llx",
             (unsigned long long)((bits >> (first * 16)) & UINT64_C(0xffff)));
     if (first) fprintf(c->out, ", lsl #%d", first * 16);
-    fputc('\\n', c->out);
+    fputc('\n', c->out);
     for (int i = first + 1; i < 4; i++) {
         uint64_t part = (bits >> (i * 16)) & UINT64_C(0xffff);
         if (part == 0) continue;
-        fprintf(c->out, "    movk x0, #0x%04llx, lsl #%d\\n",
+        fprintf(c->out, "    movk x0, #0x%04llx, lsl #%d\n",
                 (unsigned long long)part, i * 16);
     }
 }
