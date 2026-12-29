@@ -753,14 +753,14 @@ Program *parse_program(const TokenList *tokens) {
             expect(p, TOK_KW_FN, "'fn'");
             FnDecl fn = parse_fn_decl(p, NULL, is_pub, true);
             if (prog->fn_count >= fc) {
-                fc = fc ? fc * 2 : 16;
+                fc = parser_grow_capacity(fc, sizeof(FnDecl));
                 prog->fns = xrealloc(prog->fns, fc * sizeof(FnDecl));
             }
             prog->fns[prog->fn_count++] = fn;
         } else if (match_tok(p, TOK_KW_FN)) {
             FnDecl fn = parse_fn_decl(p, NULL, is_pub, false);
             if (prog->fn_count >= fc) {
-                fc = fc ? fc * 2 : 16;
+                fc = parser_grow_capacity(fc, sizeof(FnDecl));
                 prog->fns = xrealloc(prog->fns, fc * sizeof(FnDecl));
             }
             prog->fns[prog->fn_count++] = fn;
