@@ -140,6 +140,13 @@ static bool count_local_candidates(const Stmt *st, size_t *count) {
             if (*count == SIZE_MAX) return false;
             (*count)++;
             return count_local_candidates(st->u.fors.body, count);
+        case STMT_MATCH:
+            for (size_t i = 0; i < st->u.match.arm_count; i++) {
+                if (!count_local_candidates(st->u.match.arms[i].body, count)) return false;
+            }
+            return true;
+        case STMT_DEFER:
+            return count_local_candidates(st->u.defer.stmt, count);
         case STMT_UNSAFE:
             return count_local_candidates(st->u.unsafe_blk.body, count);
         default:
@@ -177,6 +184,14 @@ static void collect_locals(const Stmt *st, const char **names, size_t *count, si
             collect_locals(st->u.fors.body, names, count, max_n);
             break;
         }
+        case STMT_MATCH:
+            for (size_t i = 0; i < st->u.match.arm_count; i++) {
+                collect_locals(st->u.match.arms[i].body, names, count, max_n);
+            }
+            break;
+        case STMT_DEFER:
+            collect_locals(st->u.defer.stmt, names, count, max_n);
+            break;
         case STMT_UNSAFE:
             collect_locals(st->u.unsafe_blk.body, names, count, max_n);
             break;
