@@ -340,9 +340,10 @@ static bool wasm_validate_expr(const Program *prog, const Expr *e) {
                 case TOK_ANDAND: case TOK_OROR: break;
                 default: return false;
             }
-            return wasm_validate_expr(e->u.binary.lhs) && wasm_validate_expr(e->u.binary.rhs);
+            return wasm_validate_expr(prog, e->u.binary.lhs) && wasm_validate_expr(e->u.binary.rhs);
         case EXPR_CALL:
-            if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT ||\n                !wasm_call_is_supported(prog, e)) return false;
+            if (!e->u.call.callee || e->u.call.callee->kind != EXPR_IDENT ||
+                !wasm_call_is_supported(prog, e)) return false;
             for (size_t i = 0; i < e->u.call.arg_count; i++)
                 if (!wasm_validate_expr(e->u.call.args[i])) return false;
             return true;
@@ -362,11 +363,11 @@ static bool wasm_validate_stmt(const Program *prog, const Stmt *st) {
                 if (!wasm_validate_stmt(prog, st->u.block.stmts[i])) return false;
             return true;
         case STMT_LET: return wasm_validate_expr(prog, st->u.let.init);
-        case STMT_EXPR: return wasm_validate_expr(st->u.expr.expr);
+        case STMT_EXPR: return wasm_validate_expr(prog, st->u.expr.expr);
         case STMT_RETURN: return wasm_validate_expr(st->u.ret.expr);
         case STMT_IF:
             return wasm_validate_expr(st->u.ifs.cond) &&
-                   wasm_validate_stmt(st->u.ifs.then_br) &&
+                   wasm_validate_stmt(prog, st->u.ifs.then_br) &&
                    wasm_validate_stmt(st->u.ifs.else_br);
         case STMT_WHILE:
             return wasm_validate_expr(st->u.whiles.cond) &&
