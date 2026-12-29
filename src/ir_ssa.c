@@ -2286,6 +2286,9 @@ static int ir_verify_cfg_ssa(const IrFunc *fn) {
                 (in->arg_count < 0 ||
                  (in->arg_count > 0 && !in->args)))
                 return 0;
+            if ((in->op == IR_CALL || in->op == IR_LOAD_VAR ||
+                 in->op == IR_STORE_VAR) && !in->sym)
+                return 0;
         }
     }
 
